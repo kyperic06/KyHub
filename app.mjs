@@ -1,5 +1,5 @@
-import {modes} from './arcade.mjs';
-import {directions, shuffle, slide, spawn, snakeStep, deal, suits, solitaireMove, drawCard} from './games.mjs';
+import {modes} from './arcade.mjs?v=8';
+import {directions, shuffle, slide, spawn, snakeStep, deal, suits, solitaireMove, drawCard} from './games.mjs?v=8';
 
 const byId = id => document.getElementById(id);
 const board = byId('board');
@@ -495,7 +495,7 @@ board.addEventListener('pointerup', event => {
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed',error));
 
-import('./cloud.mjs?v=7').then(module => {
+import('./cloud.mjs?v=8').then(module => {
   cloud = module;
   const account = byId('account');
   account.hidden = false;

@@ -1,5 +1,5 @@
-import {modes} from './arcade.mjs?v=8';
-import {directions, shuffle, slide, spawn, snakeStep, deal, suits, solitaireMove, drawCard} from './games.mjs?v=8';
+import {modes} from './arcade.mjs?v=9';
+import {directions, shuffle, slide, spawn, snakeStep, deal, suits, solitaireMove, drawCard} from './games.mjs?v=9';
 
 const byId = id => document.getElementById(id);
 const board = byId('board');
@@ -213,9 +213,9 @@ function flip(index) {
       }
     } else {
       state.locked = true;
-      const round = state;
+      const memoryBoard = state;
       timer = setTimeout(() => {
-        if (state !== round) return;
+        if (state !== memoryBoard) return;
         state.open = [];
         state.locked = false;
         if (round.mode === 'versus') state.turn = 1 - state.turn;
@@ -460,7 +460,10 @@ for (const [key,{title,symbol,description}] of Object.entries(games)) {
   }
   byId('games').append(tile);
 }
-byId('show-help').addEventListener('click', () => byId('how-to').showModal());
+byId('show-help').addEventListener('click', () => {
+  if (game === 'snake' && timer && !ended) controls.querySelector('.primary')?.click();
+  byId('how-to').showModal();
+});
 modeSelect.addEventListener('change',() => start(game,modeSelect.value));
 byId('restart').addEventListener('click', () => start(game,round.mode));
 byId('back').addEventListener('click', () => {
@@ -495,7 +498,7 @@ board.addEventListener('pointerup', event => {
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed',error));
 
-import('./cloud.mjs?v=8').then(module => {
+import('./cloud.mjs?v=9').then(module => {
   cloud = module;
   const account = byId('account');
   account.hidden = false;

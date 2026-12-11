@@ -7,7 +7,7 @@
 <title>KyHub Arcade</title>
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="stylesheet" href="./style.css?v=15">
+<link rel="stylesheet" href="./style.css?v=16">
 </head>
 <body>
 <header><a href="./" class="brand">◈ KyHub</a><nav aria-label="KyHub"><button id="results-nav" hidden>Stats &amp; results</button><button id="profile-nav" hidden>Profile</button><button id="owner-nav" hidden>Owner Centre</button><button id="account" hidden disabled>Sign in with Google</button></nav></header>
@@ -47,12 +47,12 @@
 <div class="game-toolbar"><button id="back">← Arcade</button><button id="show-help">How to play</button></div><h1 id="game-title"></h1>
 <label id="mode-label" for="mode" hidden>Mode <select id="mode"></select></label>
 <dialog id="how-to" aria-labelledby="how-to-title"><h2 id="how-to-title">How to play</h2><p id="help"></p><form method="dialog"><button>Close</button></form></dialog><div class="stats"><span id="score"></span><span id="best"></span><span id="milestone"></span></div>
-<div id="board"></div>
+<div id="board"></div><dialog id="block-start" aria-labelledby="block-start-title"><p class="eyebrow">ORBIT BLOCKS</p><h2 id="block-start-title">Ready to launch?</h2><p>Slide and rotate the falling shapes. Fill a full row to clear it.</p><button id="block-begin" autofocus>Start</button><button id="block-cancel">Back to arcade</button></dialog>
 <div id="controls"></div><p id="status" role="status"></p>
-<section id="recap" class="account-panel" hidden aria-labelledby="recap-title"><h2 id="recap-title">Round recap</h2><p id="recap-result"></p><p id="recap-save" role="status"></p><button id="retry-save" hidden>Retry save</button> <button id="recap-again">Play again</button> <button id="recap-results">View results</button></section><div class="play-actions"><button id="restart">New game</button> <button id="replay" hidden>Replay this deal</button> <button id="game-settings">Game settings</button></div>
+<dialog id="recap" aria-labelledby="recap-title"><h2 id="recap-title">Round recap</h2><p id="recap-result"></p><p id="recap-save" role="status"></p><button id="retry-save" hidden>Retry save</button> <button id="recap-again">Play again</button> <button id="recap-results">View results</button> <button id="recap-close">See board</button></dialog><div class="play-actions"><button id="restart">New game</button> <button id="replay" hidden>Replay this deal</button> <button id="game-settings">Game settings</button> <button id="end-round">End round</button></div>
 </section>
 <dialog id="resume-dialog" aria-labelledby="resume-title"><h2 id="resume-title">Resume your saved game?</h2><form method="dialog"><button value="cancel">Cancel</button> <button value="new">New game</button> <button value="resume">Resume</button></form></dialog>
 </main>
-<script type="module" src="./app.mjs?v=15"></script>
+<script type="module" src="./app.mjs?v=16"></script>
 </body>
 </html>

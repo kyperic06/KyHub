@@ -19,7 +19,7 @@ service cloud.firestore {
       return data.keys().hasOnly(['best','stats','journal','activity','drafts','activityZone']) && data.best is map
         && (!('stats' in data) || (data.stats is map && data.stats.keys().hasOnly([
           'snake_standard','snake_relaxed','snake_expert','snake_obstacles','snake_timed',
-          'tiles_standard','tiles_compact','tiles_large','tiles_daily','cards_standard','cards_daily','memory_standard','memory_relaxed','memory_expert','memory_versus','memory_daily','blocks_standard','words_daily'])))
+          'tiles_standard','tiles_compact','tiles_large','tiles_daily','cards_standard','cards_daily','memory_standard','memory_relaxed','memory_expert','memory_grand','memory_mega','memory_versus','memory_daily','blocks_standard','words_daily'])))
         && (!('journal' in data) || (data.journal is list && data.journal.size() <= 200))
         && data.best.keys().hasOnly(['snake','tiles','cards','memory','blocks'])
         && (!('activity' in data) || (data.activity is map && data.activity.size() <= 30))

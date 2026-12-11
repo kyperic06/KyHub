@@ -3,7 +3,7 @@ export const modes = {
   snake: { standard:'Standard', relaxed:'Relaxed', expert:'Expert', obstacles:'Obstacle course', timed:'60-second challenge' },
   tiles: { standard:'Standard', compact:'Compact 3 × 3', large:'Large 5 × 5', daily:'Daily 2048' },
   cards: { standard:'Standard', daily:'Daily Solitaire' },
-  memory: { relaxed:'Relaxed · 6 pairs', standard:'Standard · 8 pairs', expert:'Expert · 12 pairs', versus:'Two players · Pass and play', daily:'Daily Memory' },
+  memory: { relaxed:'Relaxed · 6 pairs', standard:'Standard · 8 pairs', expert:'Expert · 12 pairs', grand:'Grand · 15 pairs', mega:'Mega · 18 pairs', versus:'Two players · Pass and play', daily:'Daily Memory' },
 };
 export const gameNames = {snake:'Snake X',tiles:'2048',cards:'Solitaire',memory:'Memory Match',blocks:'Orbit Blocks',words:'Word Orbit'};
 

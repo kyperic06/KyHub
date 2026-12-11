@@ -1,14 +1,14 @@
-import {newBlocks,moveBlocks,blockCells,landing,gradeGuess,dailyWord,wordAnswers} from './puzzles.mjs?v=15';
-import {modes,dailySolitaire,rotatingChallenge,gameNames,decodeDraft,addRun,milestones} from './arcade.mjs?v=15';
-import {directions, shuffle, slide, spawn, snakeStep, deal, seededRandom, suits, solitaireMove, drawCard} from './games.mjs?v=15';
+import {newBlocks,moveBlocks,blockCells,landing,gradeGuess,dailyWord,wordAnswers} from './puzzles.mjs?v=16';
+import {modes,dailySolitaire,rotatingChallenge,gameNames,decodeDraft,addRun,milestones} from './arcade.mjs?v=16';
+import {directions, shuffle, slide, spawn, snakeStep, deal, seededRandom, suits, solitaireMove, drawCard} from './games.mjs?v=16';
 
 const byId = id => document.getElementById(id);
 const board = byId('board');
 const controls = byId('controls');
 const status = byId('status');
 const games = {
-  blocks:{title:'Orbit Blocks',symbol:'▦',description:'Stack falling shapes and clear rows.'},
-  words:{title:'Word Orbit',symbol:'Aa',description:'Solve the daily five-letter puzzle.'},
+  blocks:{title:'Orbit Blocks',symbol:'▦',description:'Tetris-style falling blocks. Fill rows to clear them.'},
+  words:{title:'Word Orbit',symbol:'Aa',description:'Wordle-style daily puzzles. Six guesses to solve it.'},
   snake: { title:'Snake X', symbol:'●', description:'Collect energy and grow.', help:'Use arrow keys, swipe the board, or tap a direction.' },
   tiles: { title:'2048', symbol:'▦', description:'Slide and merge matching tiles.', help:'Swipe, use arrow keys or tap a direction to merge matching tiles.' },
   cards: { title:'Solitaire', symbol:'♠', description:'Build four foundations.', help:'Draw one card at a time. Select a card or stack, then select its destination. Build down in alternating colours or up by suit on the foundations.' },
@@ -21,9 +21,9 @@ const pending = new Map();
 const modeSelect = byId('mode');
 const abbreviateTime = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
 const obstacles = new Set([37,38,39,40,66,82,98,157,173,189,215,216,217,218]);
-const symbolSets = {planets:['☀','☾','✦','♆','◇','✹','☄','◉','♜','❖','✿','§'],shapes:['●','▲','■','◆','✦','⬢','⬟','◈','✿','✚','☰','⊕'],animals:['🦊','🐸','🐱','🐼','🐝','🦉','🐳','🦋','🦁','🐙','🐢','🐨']};
+const symbolSets = {planets:['🌞','🌙','⭐','🌍','🪐','🌠','☄️','🌌','🚀','🛰️','🔭','👾','🛸','✨','🌈','🧭','🌑','🔮'],shapes:['●','▲','■','◆','✦','⬢','⬟','◈','✿','✚','☰','⊕','◐','♢','⬣','✣','❖','⊗'],animals:['🦊','🐸','🐱','🐼','🐝','🦉','🐳','🦋','🦁','🐙','🐢','🐨','🦜','🦦','🐺','🦩','🦈','🦔']};
 const explanations = {
-  blocks:'Move and rotate falling shapes to fill rows. Up rotates, Space drops, C holds, and P pauses. On touch screens use the buttons below the board.',
+  blocks:'Move and rotate falling shapes to fill rows. Up rotates, Space drops, and P pauses. On touch screens use the buttons below the board.',
   words:'Guess the five-letter word in six tries. Green means correct position, yellow means elsewhere, and grey means no match. Repeated letters are counted separately.',
   snake:'Steer with swipes, arrows, or the direction pad. Collect energy orbs to grow. Hitting a wall, obstacle, or your own body ends the run.',
   tiles:'Swipe or use the arrows to slide all tiles. Matching tiles merge once per move. Reach 2048 and keep playing until no moves remain.',
@@ -201,7 +201,7 @@ async function flushSaves() {
       byId('account-status').textContent = 'Progress is waiting to sync.';
       byId('retry-save').hidden = false;
       byId('retry-progress').hidden = false;
-      if (!byId('recap').hidden) byId('recap-save').textContent = 'Save pending. Try again when connected.';
+      if (byId('recap').open) byId('recap-save').textContent = 'Save pending. Try again when connected.';
       clearTimeout(saveTimer);
       saveTimer=setTimeout(flushSaves,retryDelay);
       retryDelay=Math.min(60000,retryDelay*2);
@@ -288,12 +288,14 @@ function recordRound(finished) {
   const detail = versus ? 'Player 1 ' + run.score + ' · Player 2 ' + run.opponent
     : game === 'words' ? (won ? 'Solved in ' + run.score + ' / 6' : 'The word was ' + state.answer.toUpperCase()) : run.score + (game === 'memory' ? ' turns' : game === 'cards' ? ' foundation cards' : ' points');
   if (finished) {
-    byId('recap').hidden = false;
+    byId('recap-title').textContent = won ? 'Round complete' : 'Game over';
     byId('recap-result').textContent = detail + ' · ' + abbreviateTime(elapsed) + (run.moves == null ? '' : ' · ' + run.moves + ' moves');
     byId('recap-save').textContent = 'Saving round…';
     const earned = milestonesEarned(run);
-    if(earned)byId('recap-result').textContent += ' · '+earned;
+    if(earned&&!completed.practice)byId('recap-result').textContent += ' · '+earned;
+    if(!byId('recap').open)byId('recap').showModal();
   }
+  if (completed.practice) {byId('recap-save').textContent='Practice round';return;}
   if (!completed.uid || completed.uid !== accountUid || !cloud) return;
   if (finished) byId('recap-save').textContent = 'Saving round…';
   const draft = game === 'words' ? wordDraft() : completed.mode === 'standard' && resumable(game) ? {game,clearId:completed.id,updatedAt:Date.now()} : null;
@@ -333,22 +335,12 @@ function snakeDelay() {
   return Math.max(round.mode === 'relaxed' ? 165 : 62,base - score * 4);
 }
 
-function countdown() {
-  let remaining = 3;
-  const pause = controls.querySelector('.primary');
-  pause.textContent = 'Pause';
-  function tick() {
-    if (remaining > 0) {
-      status.textContent = 'Starting in ' + remaining--;
-      timer = setTimeout(tick,650);
-      return;
-    }
-    status.textContent = '';
-    round.played = true;
-    state.lastTick = performance.now();
-    timer = setTimeout(snakeFrame,snakeDelay());
-  }
-  tick();
+function startSnake() {
+  controls.querySelector('.primary').textContent='Pause';
+  status.textContent='';
+  round.played=true;
+  state.lastTick=performance.now();
+  snakeFrame();
 }
 
 function animateTiles(previous,next) {
@@ -378,7 +370,7 @@ function directional(direction) {
     const [dx,dy] = directions[direction];
     if (x+dx === 0 && y+dy === 0) return;
     state.next = direction;
-    if (!timer) countdown();
+    if (!timer) startSnake();
   }
   if (game === 'tiles') {
     const next = slide(state.board, direction);
@@ -548,23 +540,29 @@ function addCard(parent, card, target, fallback, action) {
   parent.append(element);
 }
 function render() {
-  board.replaceChildren();
+  const previousSnake = game === 'snake' ? board.querySelector('.snake') : null;
+  if(!previousSnake)board.replaceChildren();
   const milestone = byId('milestone');
   if (game === 'blocks') { milestone.textContent = 'Lines ' + state.lines + ' · Level ' + state.level; drawBlocks(); return; }
-  if (game === 'words') { milestone.textContent = round.dailyDay; drawWords(); return; }
+  if (game === 'words') { milestone.textContent = round.practice ? 'Practice' : round.dailyDay; drawWords(); return; }
   milestone.textContent = game === 'tiles' ? 'Highest tile ' + Math.max(...state.board) :
     game === 'memory' ? round.mode === 'versus' ? 'Player ' + (state.turn + 1) + ' · ' + state.playerScores.join(' : ') : 'Pairs ' + state.matched.size / 2 + ' / ' + state.deck.length / 2 :
     game === 'cards' ? 'Moves ' + state.moves + ' · Deck ' + state.stock.length :
     round.mode === 'timed' ? 'Time ' + abbreviateTime(Math.ceil(state.remaining / 1000)) :
     'Speed ' + (1 + Math.floor(Math.min(score,22) / 4));
   if (game === 'snake') {
-    const area = grid(16,'snake');
-    for (let i = 0; i < 256; i++) {
-      const part = state.body.indexOf(i);
-      const square = cell(area,'',part === 0 ? 'head' : part > 0 ? 'body' : i === state.food ? 'food' : state.walls.has(i) ? 'wall' : '');
-      if (part > 0) square.style.setProperty('--trail',Math.max(.46,1 - part / state.body.length * .54));
-      if (part === 0) square.dataset.direction = state.direction;
+    const area=previousSnake??grid(16,'snake');
+    if(!previousSnake) for(let i=0;i<256;i++)cell(area);
+    const fresh=new Map(state.body.map((index,part)=>[index,part===0?'head':'body']));
+    for(const index of state.walls)fresh.set(index,'wall');
+    if(Number.isInteger(state.food))fresh.set(state.food,'food');
+    for(const index of new Set([...(state.painted??[]),...fresh.keys()])) {
+      const tile=area.children[index],kind=fresh.get(index);
+      tile.className='cell'+(kind?' '+kind:'');
+      if(kind==='head')tile.dataset.direction=state.direction;
+      if(kind==='body')tile.style.setProperty('--trail',Math.max(.46,1-state.body.indexOf(index)/state.body.length*.54));
     }
+    state.painted=[...fresh.keys()];
   }
   if (game === 'tiles') {
     const area = grid(Math.sqrt(state.board.length),state.merged ? 'tile-grid merged' : 'tile-grid');
@@ -574,13 +572,17 @@ function render() {
     });
   }
   if (game === 'memory') {
-    const area = grid(state.deck.length === 24 ? 6 : 4,'memory');
+    const area = grid(state.deck.length >= 24 ? 6 : 4,'memory');
     state.deck.forEach((value,i) => {
       const matched = state.matched.has(i);
       const visible = matched || state.open.includes(i);
       const card = button('', () => flip(i), 'cell memory-card' + (visible ? ' revealed' : '') + (matched ? ' matched' : ''));
       const symbol = document.createElement('span');
-      symbol.textContent = visible ? value : '✦';
+      symbol.textContent = visible ? value : '◈';
+      const ornament=document.createElement('i');
+      ornament.textContent=visible?'✧':'✦';
+      ornament.setAttribute('aria-hidden','true');
+      card.append(ornament);
       card.dataset.symbol = visible ? value : '';
       card.append(symbol);
       card.setAttribute('aria-label', 'Card ' + (i+1) + (visible ? ' ' + value : ' hidden'));
@@ -626,15 +628,18 @@ function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32A
   game = key;
   round = {uid:accountUid,id:draft?.id ?? crypto.randomUUID(),mode,seed,dailyDay,played:Boolean(draft),recorded:false,
     startedAt:performance.now() - (draft?.elapsed ?? 0)*1000};
-  byId('recap').hidden = true;
+  if(byId('recap').open)byId('recap').close();
+  if(byId('block-start').open)byId('block-start').close();
   byId('replay').hidden = key !== 'cards';
   byId('restart').hidden = key === 'words';
-  byId('recap-again').hidden = key === 'words';
+  byId('recap-again').hidden = false;
+  byId('end-round').hidden = key === 'words';
   const modeChoices = ['cards','words'].includes(key) ? { [mode]:modes[key][mode] } : modes[key];
   modeSelect.replaceChildren(...Object.entries(modeChoices).map(([id,label]) => new Option(label,id,id === mode,id === mode)));
   byId('mode-label').hidden = modeSelect.options.length < 2;
   ended = false;
   moveDirection = ['snake','tiles'].includes(key) ? directional : null;
+  board.replaceChildren();
   board.className = 'board-' + key;
   board.classList.toggle('swipe',Boolean(moveDirection));
   showScreen('play');
@@ -673,23 +678,31 @@ function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32A
     controls.append(button('Hint',hintCard),button('Undo',undoCard));
   }
   if (key === 'memory') {
-    const selected = (symbolSets[mode === 'daily' ? 'planets' : preferences.memory] ?? symbolSets.planets).slice(0,mode === 'relaxed' ? 6 : mode === 'expert' ? 12 : 8);
+    const selected = (symbolSets[mode === 'daily' ? 'planets' : preferences.memory] ?? symbolSets.planets).slice(0,mode === 'relaxed' ? 6 : mode === 'expert' ? 12 : mode === 'grand' ? 15 : mode === 'mega' ? 18 : 8);
     state = {deck:shuffle([...selected,...selected],mode === 'daily' ? seededRandom(seed) : Math.random),open:[],matched:new Set(),locked:false,turn:0,playerScores:[0,0]};
   }
   if (key === 'blocks') {
     state = newBlocks();
     controls.append(button('←',()=>blockAction('left')),button('↓',()=>blockAction('down')),button('→',()=>blockAction('right')),
-      button('Rotate',()=>blockAction('rotate')),button('Drop',()=>blockAction('drop')),button('Hold',()=>blockAction('hold')),button('Start',toggleBlocks,'block-toggle'));
+      button('Rotate',()=>blockAction('rotate')),button('Drop',()=>blockAction('drop')),button('Pause',toggleBlocks,'block-toggle'));
   }
   if (key === 'words') {
     state = {answer:dailyWord(dailyDay),guesses:draft?.state?.guesses ?? [],typed:'',won:Boolean(draft?.state?.won),loading:false};
     ended = state.won || state.guesses.length === 6;
-    if (ended) status.textContent = state.won ? 'Daily word solved!' : 'The word was ' + state.answer.toUpperCase();
+    if (ended) {
+      status.textContent = state.won ? 'Daily word solved!' : 'The word was ' + state.answer.toUpperCase();
+      byId('recap-title').textContent = state.won ? 'Round complete' : 'Game over';
+      byId('recap-result').textContent = state.won ? 'Solved in '+state.guesses.length+' / 6' : status.textContent;
+      byId('recap-save').textContent='Today’s result is saved.';
+      byId('recap').showModal();
+    }
     void loadDictionary();
   }
   updateScore(draft?.score ?? 0,false);
   render();
-  if(key==='words'){board.tabIndex=-1;board.focus();}else byId('back').focus();
+  if(key==='words'){board.tabIndex=-1;board.focus();}
+  else if(key==='blocks')byId('block-start').showModal();
+  else byId('back').focus();
 }
 for (const [key,{title,symbol,description}] of Object.entries(games)) {
   const tile = button('', () => openGame(key), 'game game-' + key);
@@ -719,6 +732,7 @@ function showScreen(screen,updateHistory=true) {
 }
 function leavePlay() {
   if (byId('play').hidden) return;
+  for(const id of ['block-start','recap','how-to'])if(byId(id).open)byId(id).close();
   if (game === 'words') { if (!ended) persistWord(); }
   else if (round.mode === 'standard' && resumable(game) && round.uid && round.uid === accountUid) checkpoint();
   else recordRound(false);
@@ -742,8 +756,19 @@ byId('daily-game').addEventListener('click',() => {
 byId('rotating-daily').addEventListener('click',() => {
   const {day,seed,game}=rotatingChallenge(); start(game,'daily',seed,null,day);
 });
-byId('recap-again').addEventListener('click',()=>byId('restart').click());
-byId('recap-results').addEventListener('click',()=>navigate('results'));
+byId('recap-again').addEventListener('click',()=>{
+  byId('recap').close();
+  if(game==='words'){startWordPractice();return;}
+  byId('restart').click();
+});
+byId('recap-close').addEventListener('click',()=>byId('recap').close());
+byId('block-begin').addEventListener('click',()=>{byId('block-start').close();toggleBlocks();board.tabIndex=-1;board.focus();});
+byId('block-cancel').addEventListener('click',()=>{byId('block-start').close();navigate('lobby');});
+byId('block-start').addEventListener('cancel',event=>{event.preventDefault();byId('block-cancel').click();});
+byId('end-round').addEventListener('click',()=>{
+  if(ended)return; round.played=true; finish('Round ended');
+});
+byId('recap-results').addEventListener('click',()=>{byId('recap').close();navigate('results');});
 byId('results-nav').addEventListener('click',() => { if (accountUid) navigate('results'); });
 byId('game-settings').addEventListener('click',() => { if (accountUid) navigate('profile'); });
 for (const tab of document.querySelectorAll('[data-results]')) tab.addEventListener('click',() => {
@@ -781,9 +806,10 @@ window.addEventListener('pagehide',() => {
   else recordRound(false);
 });
 document.addEventListener('keydown', event => {
+  if(byId('recap').open||byId('block-start').open)return;
   if (!byId('play').hidden && !byId('how-to').open && event.target !== modeSelect) {
     if (game === 'blocks') {
-      const key = {ArrowLeft:'left',ArrowRight:'right',ArrowDown:'down',ArrowUp:'rotate',' ':'drop',z:'rotateBack',c:'hold',p:'pause'}[event.key];
+      const key = {ArrowLeft:'left',ArrowRight:'right',ArrowDown:'down',ArrowUp:'rotate',' ':'drop',z:'rotateBack',p:'pause',Escape:'pause'}[event.key];
       if (key) {event.preventDefault(); if(key==='pause') toggleBlocks(); else blockAction(key);}
       return;
     }
@@ -813,7 +839,7 @@ board.addEventListener('pointerup', event => {
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed',error));
 
-import('./cloud.mjs?v=15').then(module => {
+import('./cloud.mjs?v=16').then(module => {
   cloud = module;
   const account = byId('account');
   account.hidden = false;
@@ -852,6 +878,7 @@ import('./cloud.mjs?v=15').then(module => {
 function toggleBlocks() {
   if (ended) return;
   const control = controls.querySelector('.block-toggle');
+  if(!control)return;
   if (timer) {
     clearTimeout(timer); timer=undefined;
     control.textContent='Resume';
@@ -861,7 +888,7 @@ function toggleBlocks() {
   control.textContent='Pause';
   status.textContent='';
   round.played=true;
-  timer=setTimeout(blockTick,Math.max(85,800*(.83**(state.level-1))));
+  timer=setTimeout(blockTick,Math.max(90,1050*(.83**(state.level-1))));
 }
 function blockTick() {
   timer=undefined;
@@ -870,7 +897,12 @@ function blockTick() {
 }
 function blockAction(action,tick=false) {
   if(ended||(!timer&&!tick)) return;
+  const previous=state.lines;
   if(!moveBlocks(state,action)) return;
+  if(state.lines>previous) {
+    state.flareUntil=performance.now()+450;
+    status.textContent=(state.lines-previous)+' cleared · '+state.lines+' total';
+  }
   updateScore(state.score);
   if(state.over) finish('Stack reached the top');
   render();
@@ -891,7 +923,7 @@ function drawBlocks() {
   const layout=document.createElement('div');
   layout.className='block-layout';
   const field=document.createElement('div');
-  field.className='block-field';
+  field.className='block-field'+(state.flareUntil>performance.now()?' block-flare':'');
   const live=new Set(blockCells(state.piece).map(([x,y])=>y*10+x));
   const shadow=new Set(blockCells(landing(state)).map(([x,y])=>y*10+x));
   for(let i=0;i<200;i++) {
@@ -899,19 +931,21 @@ function drawBlocks() {
     cell(field,'',type?'cube cube-'+type:shadow.has(i)?'cube ghost ghost-'+state.piece.type:'cube empty');
   }
   const side=document.createElement('aside');
-  side.append(miniBlock(state.queue[0],'Next'),miniBlock(state.held,'Hold'));
+  const level=document.createElement('div');
+  level.className='block-level';level.textContent='LVL '+state.level;side.append(level);
+  side.append(miniBlock(state.queue[0],'Up next'),miniBlock(state.queue[1],'On deck'));
   layout.append(field,side);
   board.append(layout);
 }
 
 let dictionaryPromise;
 function loadDictionary() {
-  dictionaryPromise ??= fetch('./words.txt?v=15').then(response=>{
+  dictionaryPromise ??= fetch('./words.txt?v=16').then(response=>{
     if(!response.ok) throw Error('Word list unavailable');
     return response.text();
   }).then(text=>new Set([...wordAnswers,...text.split(/\s+/)]),()=>{
     dictionaryPromise=undefined;
-    return null;
+    return new Set(wordAnswers);
   });
   return dictionaryPromise;
 }
@@ -925,7 +959,7 @@ function wordDraft() {
   return {game:'words',id:round.id,day:round.dailyDay,score,updatedAt:Date.now(),state:{guesses:state.guesses.slice(),won:state.won}};
 }
 function persistWord() {
-  if(round.played && round.uid===accountUid) queueSave({draft:wordDraft()},round.uid,true);
+  if(!round.practice && round.played && round.uid===accountUid) queueSave({draft:wordDraft()},round.uid,true);
 }
 async function enterWord(key) {
   if(ended||state.loading)return;
@@ -938,7 +972,7 @@ async function enterWord(key) {
     if(state!==active||byId('play').hidden)return;
     state.loading=false;
     if(!dictionary) {status.textContent='Reconnect to load the word list.';return;}
-    if(!dictionary.has(state.typed)) {status.textContent='That word is not in the word list.';return;}
+    if(!dictionary.has(state.typed)) {status.textContent='That word is not in the word list. Edit it and try again.';return;}
     state.guesses.push(state.typed);
     state.won=state.typed===state.answer;
     state.typed='';
@@ -950,6 +984,17 @@ async function enterWord(key) {
   if(!ended) status.textContent='';
   render();
 }
+function startWordPractice() {
+  const index=crypto.getRandomValues(new Uint32Array(1))[0]%wordAnswers.length;
+  state={answer:wordAnswers[index],guesses:[],typed:'',won:false,loading:false};
+  round={...round,id:crypto.randomUUID(),played:false,recorded:false,practice:true,startedAt:performance.now()};
+  ended=false;
+  status.textContent='Practice word. Daily progress stays saved.';
+  updateScore(0,false);
+  render();
+  board.focus();
+}
+
 function drawWords() {
   const area=grid(5,'word-board');
   const priority={absent:1,present:2,correct:3};
@@ -972,7 +1017,11 @@ function drawWords() {
   keyboard.className='word-keyboard';
   for(const keys of ['qwertyuiop'.split(''),'asdfghjkl'.split(''),['Enter',...'zxcvbnm','Backspace']]) {
     const row=document.createElement('div');
-    for(const key of keys) row.append(button(key==='Backspace'?'⌫':key.toUpperCase(),()=>enterWord(key),letters[key]?'word-'+letters[key]:''));
+    for(const key of keys) {
+      const element=button(key==='Backspace'?'⌫':key.toUpperCase(),()=>{void enterWord(key);board.focus({preventScroll:true});},letters[key]?'word-'+letters[key]:'');
+      if(key==='Backspace')element.setAttribute('aria-label','Backspace');
+      row.append(element);
+    }
     keyboard.append(row);
   }
   controls.append(keyboard);

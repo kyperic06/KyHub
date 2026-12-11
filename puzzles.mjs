@@ -1,4 +1,4 @@
-import {shuffle} from './games.mjs?v=15';
+import {shuffle} from './games.mjs?v=16';
 
 export const blockTypes = {
   I:[[1,0],[1,1],[1,2],[1,3]], O:[[0,0],[1,0],[0,1],[1,1]],

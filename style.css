@@ -237,3 +237,39 @@ textarea{font:inherit;color:inherit;background:#312050;border:1px solid var(--st
 [data-theme=felt] body{background:radial-gradient(ellipse at 75% 13%,#335b46,transparent 55%),#141e24}
 [data-theme=felt] .account-panel,[data-theme=felt] .game{background:#22382f}
 .reduced-effects *, .reduced-effects *::before,.reduced-effects *::after{animation:none!important;transition:none!important}
+
+#block-start,#recap{position:fixed;inset:0;margin:auto;width:min(410px,calc(100% - 2rem));max-height:min(90vh,35rem);padding:1.5rem 1.2rem;color:#fff9ff;text-align:center;background:radial-gradient(ellipse at 70% 0%,#664598,#25183e 67%);border:1px solid #caa7ff;border-radius:1.2rem;box-shadow:0 0 48px #a772fa58}
+#block-start::backdrop,#recap::backdrop{background:#120925da;backdrop-filter:blur(4px)}
+#block-start h2,#recap h2{font-size:clamp(1.9rem,8vw,2.75rem);line-height:1.1;margin:.3rem 0 .55rem}
+#block-start p,#recap p{margin:.45rem 0 .8rem}
+#block-start button,#recap button{margin:.15rem}
+#block-begin,#recap-again{background:linear-gradient(135deg,#a46ef5,#7040ca);font-weight:850;min-width:7.5rem}
+.board-blocks{background:radial-gradient(ellipse at 18% 10%,#3456879c,transparent 54%),radial-gradient(ellipse at 85% 72%,#702a7178,transparent 58%),#13142c!important}
+.block-field{max-width:min(100%,44vh);width:100%;background:radial-gradient(ellipse at center,#19213a,#0b1222);box-shadow:0 0 0 3px #8dadff28,0 0 24px #779aff55}
+.block-layout{grid-template-columns:minmax(0,280px) minmax(65px,82px);gap:.72rem}
+.block-preview{color:#fff1ff;background:linear-gradient(145deg,#352752,#16192e);border:1px solid #a283e664;padding:.5rem}
+.block-level{font-weight:900;color:#c5edff;margin-bottom:.45rem;letter-spacing:.12em}
+.cube:not(.empty):not(.ghost){box-shadow:inset 0 1px 1px #fff8,inset 0 -3px #24133b57,0 0 5px var(--block)}
+.block-flare{animation:stack-flare .42s ease-out}
+@keyframes stack-flare{0%{box-shadow:0 0 35px #9dffd4}100%{box-shadow:0 0 12px #779aff50}}
+.board-snake{background:radial-gradient(ellipse at 50% 25%,#285245,#101f2b 70%)!important}
+.snake .cell.body{background:repeating-linear-gradient(35deg,#a7ffb8a0 0 1px,transparent 1px 4px),linear-gradient(145deg,#7cf2b3,#319c7c);border-radius:25%;filter:brightness(var(--trail))}
+.snake .cell.head{background:linear-gradient(145deg,#dcffd3,#62eda4 70%);border-radius:35% 48% 48% 35%;box-shadow:0 0 9px #8df9c78f}
+.snake .head::before{content:'';position:absolute;right:-17%;height:18%;width:27%;top:43%;background:#ff9c9d;clip-path:polygon(0 20%,100% 0,77% 50%,100% 100%,0 80%)}
+.board-tiles{background:radial-gradient(ellipse at top,#4a2e75,#201440 70%)!important}
+.tile-grid .number{text-shadow:0 1px #fff7;box-shadow:inset 0 1px #fff9,inset 0 -3px #412d7934,0 3px 8px #160c3c55}
+.board-cards{background:repeating-linear-gradient(24deg,#265c4719 0 1px,transparent 1px 5px),radial-gradient(ellipse at 30% 8%,#417662,#173d37 65%)!important}
+.cards .face{background:radial-gradient(ellipse at 15% 0%,#fffef8,#f5e6bf 85%);box-shadow:inset 0 0 0 2px #b78a4e37,0 3px 7px #031f1c9c}
+.cards .face .card-art{filter:drop-shadow(0 1px #bf954b34)}
+.cards .card-back{background:repeating-linear-gradient(45deg,#e6c8885e 0 1px,transparent 1px 5px),repeating-linear-gradient(-45deg,#d4a2e650 0 1px,transparent 1px 5px),linear-gradient(140deg,#503c73,#311d56);box-shadow:inset 0 0 0 2px #cda47e8f}
+.memory .memory-card{position:relative;background:repeating-conic-gradient(from 45deg,#a77ee92c 0 25%,transparent 0 50%) 50% / 12px 12px,radial-gradient(ellipse at center,#6c50a6,#321f5a 85%)}
+.memory .memory-card i{position:absolute;top:5%;left:7%;font-style:normal;font-size:.63rem}
+.memory .memory-card span{background:radial-gradient(ellipse at 30% 10%,#fff7,#ffffff10 70%);border:1px solid #f5cdff4d}
+.memory .memory-card.revealed{background:radial-gradient(ellipse at 25% 15%,#fff7df,#d9bbff 82%);box-shadow:inset 0 0 0 2px #9a64c568}
+.memory .memory-card.matched{background:radial-gradient(ellipse at 20% 15%,#e4fff2,#95dfc8 84%);box-shadow:inset 0 0 0 2px #64bb97a0}
+.memory .memory-card:not(.revealed) span{color:#f6d49c;text-shadow:0 0 10px #d5a9ff}
+.memory .memory-card.revealed span{font-size:clamp(.9rem,4.2vw,2.25rem)}
+.board-words{background:radial-gradient(ellipse at 60% 4%,#4b426d,#1b263a 75%)!important}
+.word-board .cell{box-shadow:inset 0 -2px #0002}
+.word-keyboard{width:100%}
+.word-keyboard>div{gap:.23rem}

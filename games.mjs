@@ -12,14 +12,18 @@ export function slide(board, direction) {
   const reverse = direction === 'right' || direction === 'down';
   const next = Array(16).fill(0);
   let points = 0;
+  const motions = [];
   for (let row = 0; row < 4; row++) {
     const ids = Array.from({length:4}, (_, i) => vertical ? i * 4 + row : row * 4 + i);
     if (reverse) ids.reverse();
-    const values = ids.map(i => board[i]).filter(Boolean);
+    const values = ids.filter(i => board[i]);
     const merged = [];
     for (let i = 0; i < values.length; i++) {
-      const value = values[i];
-      if (value === values[i+1]) {
+      const from = values[i], to = ids[merged.length];
+      const value = board[from];
+      motions.push({from,to});
+      if (value === board[values[i+1]]) {
+        motions.push({from:values[i+1],to});
         merged.push(value * 2);
         points += value * 2;
         i++;
@@ -29,7 +33,7 @@ export function slide(board, direction) {
     }
     ids.forEach((id, i) => { next[id] = merged[i] ?? 0; });
   }
-  return { board: next, points, changed: next.some((value,i) => value !== board[i]) };
+  return { board: next, points, motions, changed: next.some((value,i) => value !== board[i]) };
 }
 export function spawn(board, random = Math.random) {
   const empty = board.flatMap((value, index) => value === 0 ? [index] : []);

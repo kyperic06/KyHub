@@ -1,4 +1,4 @@
-import {addRun, gameNames, modes, milestones} from './arcade.mjs?v=9';
+import {addRun, gameNames, modes, milestones, recentDates} from './arcade.mjs?v=10';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {collection, doc, getDocFromServer, getDoc, getDocs, getFirestore, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, Timestamp, where, writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
@@ -17,6 +17,8 @@ export function connectAccount(button, label, onProgress) {
   let generation = 0;
   let stopStatus = () => {};
   let signedOutMessage;
+  const notice = document.getElementById('ban-notice');
+  let resetAt = 0;
   button.addEventListener('click', async () => {
     button.disabled = true;
     try {
@@ -34,30 +36,52 @@ export function connectAccount(button, label, onProgress) {
     stopStatus();
     button.disabled = false;
     button.textContent = user ? 'Sign out' : 'Sign in with Google';
-    label.textContent = user ? 'Connecting to cloud saves…' : signedOutMessage ?? 'Sign in with Google to save progress. Guest rounds are unsaved.';
+    label.textContent = user ? 'Connecting to cloud saves…' : signedOutMessage ?? 'Sign in with Google to play and save progress.';
     if (!user) signedOutMessage = undefined;
-    onProgress(user ? {} : null,user?.uid ?? null);
+    onProgress(null,null);
     if (!user) return;
     const session = await user.getIdTokenResult().catch(() => null);
     if (version !== generation || !session) return;
     const signedInAt = Date.parse(session.authTime);
-    stopStatus = onSnapshot(doc(db,'accountStatus',user.uid), snapshot => {
+    const firstStatus = await getDocFromServer(doc(db,'accountStatus',user.uid)).catch(() => null);
+    if (version !== generation) return;
+    if (!firstStatus) { label.textContent = 'Could not verify account access. Reconnect and try again.'; return; }
+    function checkStatus(snapshot) {
       if (version !== generation) return;
       const data = snapshot.data();
+      resetAt = data?.resetAt?.toMillis() ?? 0;
       const until = data?.until?.toMillis();
       const banned = data?.banned && (!until || until > Date.now());
       if (banned || (data?.resetAt && data.resetAt.toMillis() >= signedInAt)) {
-        signedOutMessage = banned ? 'This account is banned from KyHub.' + (until ? ' Ban ends ' + new Date(until).toLocaleString() + '.' : '') :
-          'Your progress was reset. Sign in to start again.';
+        if (banned) {
+          notice.hidden = false;
+          document.getElementById('ban-duration').textContent = until ? 'Temporary ban. Access returns ' + new Date(until).toLocaleString() + '.' : 'Permanent ban.';
+          document.getElementById('ban-reason').textContent = 'Reason: ' + (data.reason || 'Unavailable for this ban.');
+        }
+        signedOutMessage = banned ? 'This account is banned from KyHub.' : 'Your progress was reset. Sign in to start again.';
+        onProgress(null,null,resetAt);
+        label.textContent = signedOutMessage;
         signOut(auth).catch(() => {});
+        return false;
       }
-    }, () => {});
-    stop = onSnapshot(doc(db,'progress',user.uid),snapshot => {
+      return true;
+    }
+    if (!checkStatus(firstStatus)) return;
+    notice.hidden = true;
+    stopStatus = onSnapshot(doc(db,'accountStatus',user.uid),checkStatus,() => {
       if (version !== generation) return;
-      label.textContent = snapshot.metadata.fromCache ? 'Cloud saves unavailable offline' : 'Cloud saves connected';
-      onProgress(snapshot.data() ?? {},user.uid);
+      onProgress(null,null,resetAt);
+      label.textContent = 'Account access could not be verified.';
+    });
+    stop = onSnapshot(doc(db,'progress',user.uid),{includeMetadataChanges:true},snapshot => {
+      if (version !== generation || snapshot.metadata.fromCache) return;
+      label.textContent = 'Cloud saves connected';
+      onProgress(snapshot.data() ?? {},user.uid,resetAt);
     }, () => {
-      if (version === generation) label.textContent = 'Cloud saves unavailable';
+      if (version === generation) {
+        onProgress(null,null,resetAt);
+        label.textContent = 'Account access or cloud saves are unavailable.';
+      }
     });
   });
 }
@@ -77,29 +101,55 @@ export async function savePersonalBest(game, score, expectedUid) {
   });
 }
 
-export async function saveRun(run, expectedUid) {
+export async function saveRun(run, expectedUid, draft = null) {
   if (auth.currentUser?.uid !== expectedUid) throw Error('Sign in to save progress');
   const path = doc(db,'progress',expectedUid);
   return runTransaction(db,async transaction => {
     if (auth.currentUser?.uid !== expectedUid) throw Error('Account changed');
     const snapshot = await transaction.get(path);
-    const current = snapshot.data() ?? {};
+    const state = await transaction.get(doc(db,'accountStatus',expectedUid));
+    if (run.at <= (state.get('resetAt')?.toMillis() ?? 0)) return false;
+    const stored = snapshot.data() ?? {};
+    const current = draft ? withDraft(stored,draft) : stored;
     const updated = addRun(current,run);
-    if (updated !== current) transaction.set(path,updated);
+    if (updated !== stored) transaction.set(path,updated);
     return updated.stats?.[run.game + '_' + run.mode]?.best === run.score &&
       current.stats?.[run.game + '_' + run.mode]?.best !== run.score;
   });
 }
 
-export function connectProfile() {
+function withDraft(data,draft) {
+  const previous = data.drafts?.[draft.game];
+  if (previous?.updatedAt > draft.updatedAt ||
+      (draft.clearId && previous?.id && previous.id !== draft.clearId)) return data;
+  return {...data,best:data.best ?? {},drafts:{...data.drafts,[draft.game]:draft}};
+}
+
+export async function saveDraft(draft,uid) {
+  if (auth.currentUser?.uid !== uid) throw Error('Account changed');
+  const path = doc(db,'progress',uid);
+  return runTransaction(db,async tx => {
+    const snapshot = await tx.get(path);
+    const state = await tx.get(doc(db,'accountStatus',uid));
+    if (draft.updatedAt <= (state.get('resetAt')?.toMillis() ?? 0)) return;
+    if (auth.currentUser?.uid !== uid) throw Error('Account changed');
+    const current = snapshot.data() ?? {};
+    const updated = withDraft(current,draft);
+    if (updated !== current) tx.set(path,updated);
+  });
+}
+
+export function connectProfile(onOwnerAccess) {
   const element = id => document.getElementById(id);
   const panel = element('profile');
-  const owner = element('owner-panel');
+  const owner = element('owner-nav');
   const profileStatus = element('profile-status');
   const ownerStatus = element('owner-status');
   const profileName = element('profile-name');
   const list = element('owner-accounts');
   const next = element('owner-next');
+  const historyNext = element('owner-history-next');
+  let historyCursor, directoryEntries = [];
   const player = element('owner-player');
   const history = element('owner-history');
   let selectedUid;
@@ -113,13 +163,16 @@ export function connectProfile() {
     unsubscribe();
     ownerUnsubscribe();
     activeUid = user?.uid;
-    panel.hidden = !user;
-    owner.hidden = true;
+    if (!user) panel.hidden = true;
+    onOwnerAccess(false);
     next.hidden = true;
     page = undefined;
     selectedUid = undefined;
     player.hidden = true;
     player.replaceChildren();
+    historyCursor = undefined;
+    directoryEntries = [];
+    historyNext.hidden = true;
     history.hidden = true;
     history.replaceChildren();
     profileStatus.textContent = '';
@@ -148,7 +201,7 @@ export function connectProfile() {
       element('profile-bests').replaceChildren(...Object.entries(gameNames).map(([game,name]) => {
         const score = snapshot.get('best')?.[game];
         const row = document.createElement('li');
-        row.textContent = name + ' · ' + (score === undefined ? 'No games saved yet' : game === 'memory' ? score + ' turns' : score);
+        row.textContent = name + ' · ' + (score === undefined || score === 0 ? 'No games saved yet' : game === 'memory' ? score + ' turns' : score);
         return row;
       }));
       const {best = {}, stats = {}, journal = [], activity = {}} = snapshot.data() ?? {};
@@ -156,10 +209,12 @@ export function connectProfile() {
         const [game,mode] = key.split('_');
         if (!modes[game]?.[mode]) continue;
         const row = document.createElement('li');
-        const ratio = Math.round(modeStats.wins / modeStats.played * 100);
-        const wins = ['tiles','cards','memory'].includes(game) ? ' · ' + ratio + '% wins' : '';
-        row.textContent = gameNames[game] + ' · ' + modes[game][mode] + ' · ' + modeStats.played + ' played' +
-          (modeStats.best == null ? '' : ' · Best ' + modeStats.best) + wins +
+        const abandoned = journal.filter(run => run.game === game && run.mode === mode && !run.finished).length;
+        const completed = modeStats.completed ?? Math.max(modeStats.wins,modeStats.played - abandoned);
+        const ratio = completed ? Math.round(modeStats.wins / completed * 100) : 0;
+        const wins = completed && ['tiles','cards','memory'].includes(game) ? ' · ' + ratio + '% wins' : '';
+        row.textContent = gameNames[game] + ' · ' + modes[game][mode] + ' · ' + completed + ' finished · ' +
+          (modeStats.played - completed) + ' left early' + (modeStats.best > 0 ? ' · Best ' + modeStats.best : '') + wins +
           (modeStats.fewestMoves == null ? '' : ' · Fewest winning moves ' + modeStats.fewestMoves);
         element('profile-bests').append(row);
       }
@@ -171,11 +226,7 @@ export function connectProfile() {
         return row;
       }));
       const activityPanel = element('profile-activity');
-      const today = Math.floor(Date.now() / 86400000) * 86400000;
-      const days = Array.from({length:30},(_, i) => {
-        const date = new Date(today - (29-i)*86400000);
-        return {date, counts:activity[date.toISOString().slice(0,10)] ?? {}};
-      });
+      const days = recentDates(Date.now(),snapshot.get('activityZone')).map(date => ({date,counts:activity[date] ?? {}}));
       const totals = days.map(({counts}) => Object.keys(gameNames).reduce((n,game) => n + (counts[game] ?? 0),0));
       const max = Math.max(1,...totals);
       const chart = document.createElement('div');
@@ -186,7 +237,7 @@ export function connectProfile() {
         const bar = document.createElement('div');
         bar.className = 'activity-bar' + (counts.records ? ' record' : '');
         bar.style.setProperty('--height',Math.round(totals[index]/max*100)+'%');
-        bar.title = date.toISOString().slice(0,10) + ' · ' + totals[index] + ' rounds' +
+        bar.title = date + ' · ' + totals[index] + ' rounds' +
           (counts.records ? ' · ' + counts.records + ' new records' : '');
         chart.append(bar);
       });
@@ -202,10 +253,10 @@ export function connectProfile() {
     }, () => {});
     ownerUnsubscribe = onSnapshot(doc(db,'privateConfig','owner'),{includeMetadataChanges:true},snapshot => {
       if (version !== generation) return;
-      if (!snapshot.metadata.fromCache && snapshot.get('uid') === user.uid) owner.hidden = false;
+      if (!snapshot.metadata.fromCache) onOwnerAccess(snapshot.get('uid') === user.uid);
     }, () => {
       if (version !== generation) return;
-      owner.hidden = true;
+      onOwnerAccess(false);
       list.replaceChildren();
     });
   });
@@ -248,7 +299,7 @@ export function connectProfile() {
     }
     return list;
   }
-  async function loadModerationHistory() {
+  async function loadModerationHistory(cursor) {
     const uid = activeUid;
     const version = generation;
     if (!uid || owner.hidden) return;
@@ -256,22 +307,19 @@ export function connectProfile() {
     history.textContent = 'Loading moderation history…';
     try {
       await grantRead(uid,'view_moderation_history');
-      const entries = [];
-      let cursor;
-      do {
-        const clauses = [orderBy('at','desc'),limit(25)];
-        if (cursor) clauses.push(startAfter(cursor));
-        const result = await getDocs(query(collection(db,'ownerAudit'),...clauses));
-        entries.push(...result.docs.map(doc => doc.data()));
-        cursor = result.size === 25 ? result.docs.at(-1) : null;
-      } while (cursor && entries.length < 100 && version === generation);
-      if (version === generation) history.replaceChildren(auditList(entries.filter(event =>
-        ['ban','unban','reset'].includes(event.action)).slice(0,25)));
+      const filters = [where('action','in',['ban','unban','reset']),orderBy('at','desc'),limit(25)];
+      if (cursor) filters.push(startAfter(cursor));
+      const result = await getDocs(query(collection(db,'ownerAudit'),...filters));
+      if (version !== generation) return;
+      historyCursor = result.docs.at(-1);
+      historyNext.hidden = result.size < 25;
+      history.replaceChildren(auditList(result.docs.map(entry => entry.data())));
     } catch {
       if (version === generation) history.textContent = 'Moderation history is unavailable.';
     }
   }
-  element('owner-history-button').addEventListener('click',loadModerationHistory);
+  element('owner-history-button').addEventListener('click',() => loadModerationHistory());
+  historyNext.addEventListener('click',() => loadModerationHistory(historyCursor));
 
   async function showPlayer(entry) {
     const uid = activeUid;
@@ -329,8 +377,9 @@ export function connectProfile() {
       const duration = document.createElement('select');
       duration.setAttribute('aria-label','Ban duration');
       for (const [days,label] of [[0,'Permanent'],[1,'1 day'],[7,'7 days'],[30,'30 days']]) duration.add(new Option(label,String(days)));
+      duration.hidden = banned;
       form.append(duration);
-      for (const [action,label] of [[banned ? 'unban' : 'ban',banned ? 'Unban player' : 'Ban player'],['reset','Reset game progress']]) {
+      for (const [action,label] of [[banned ? 'unban' : 'ban',banned ? end ? 'Unban early' : 'Unban player' : 'Ban player'],['reset','Reset game progress']]) {
         const button = document.createElement('button');
         button.value = action;
         button.textContent = label;
@@ -351,17 +400,26 @@ export function connectProfile() {
         buttons.forEach(button => { button.disabled = true; });
         try {
           const audit = doc(collection(db,'ownerAudit'));
-          const batch = writeBatch(db);
-          batch.set(audit,{uid,action,target:entry.id,reason:reason.value.trim(),at:serverTimestamp(),...(until ? {until} : {})});
-          batch.set(doc(db,'accountStatus',entry.id),{
-            banned:action === 'reset' ? moderation.get('banned') === true : action === 'ban',
-            until:action === 'reset' ? end ?? null : until,
-            resetAt:action === 'reset' ? serverTimestamp() : moderation.get('resetAt') ?? Timestamp.fromMillis(0),
+          await grantRead(uid,'view_player_stats');
+          await runTransaction(db,async tx => {
+            const path = doc(db,'accountStatus',entry.id);
+            const current = await tx.get(path);
+          tx.set(audit,{uid,action,target:entry.id,reason:reason.value.trim(),at:serverTimestamp(),...(until ? {until} : {})});
+          tx.set(path,{
+            banned:action === 'reset' ? current.get('banned') === true : action === 'ban',
+            until:action === 'reset' ? current.get('until') ?? null : until,
+            reason:action === 'reset' ? current.get('reason') ?? null : action === 'ban' ? reason.value.trim() : null,
+            resetAt:action === 'reset' ? serverTimestamp() : current.get('resetAt') ?? Timestamp.fromMillis(0),
             auditId:audit.id,
           });
-          if (action === 'reset') batch.delete(doc(db,'progress',entry.id));
-          await batch.commit();
-          if (version === generation && selectedUid === entry.id) await showPlayer(entry);
+          if (action === 'reset') tx.delete(doc(db,'progress',entry.id));
+          });
+          if (version === generation && selectedUid === entry.id) {
+            directoryEntries = directoryEntries.map(row => row.entry.id === entry.id && action !== 'reset'
+              ? {...row,banned:action === 'ban'} : row);
+            renderDirectory();
+            await showPlayer(entry);
+          }
         } catch {
           if (version === generation && selectedUid === entry.id) summary.textContent = 'The account action failed.';
         } finally {
@@ -373,6 +431,31 @@ export function connectProfile() {
       if (version === generation && selectedUid === entry.id) player.textContent = 'Player details are unavailable.';
     }
   }
+
+  function renderDirectory() {
+    const needle = element('owner-search').value.trim().toLowerCase();
+    const filter = element('owner-filter').value;
+    list.replaceChildren(...directoryEntries.filter(({entry,banned}) => {
+      const {email,displayName} = entry.data();
+      return (filter === 'all' || banned === (filter === 'banned')) &&
+        (displayName + ' ' + email).toLowerCase().includes(needle);
+    }).map(({entry,banned}) => {
+      const item = document.createElement('li');
+      const {email,displayName,lastSeen} = entry.data();
+      const open = document.createElement('button');
+      open.textContent = [displayName,email,banned ? 'Banned' : 'Active',lastSeen && 'Last seen ' + lastSeen.toDate().toLocaleString()].filter(Boolean).join(' · ');
+      open.addEventListener('click',() => showPlayer(entry));
+      item.append(open);
+      return item;
+    }));
+    if (!list.children.length) {
+      const empty = document.createElement('li');
+      empty.textContent = 'No matching players on this page.';
+      list.append(empty);
+    }
+  }
+  element('owner-search').addEventListener('input',renderDirectory);
+  element('owner-filter').addEventListener('change',renderDirectory);
 
   async function readDirectory(cursor) {
     const uid = activeUid;
@@ -387,16 +470,12 @@ export function connectProfile() {
       const snapshot = await getDocs(query(collection(db,'privateProfiles'),...constraints));
       if (version !== generation) return;
       page = snapshot.docs.at(-1);
-      list.replaceChildren(...snapshot.docs.map(entry => {
-        const item = document.createElement('li');
-        const {email,displayName,lastSeen} = entry.data();
-        const last = lastSeen?.toDate().toLocaleString();
-        const open = document.createElement('button');
-        open.textContent = [displayName,email,last && 'Last seen ' + last].filter(Boolean).join(' · ');
-        open.addEventListener('click',() => showPlayer(entry));
-        item.append(open);
-        return item;
+      directoryEntries = await Promise.all(snapshot.docs.map(async entry => {
+        const data = (await getDocFromServer(doc(db,'accountStatus',entry.id))).data();
+        return {entry,banned:data?.banned === true && (!data.until || data.until.toMillis() > Date.now())};
       }));
+      if (version !== generation) return;
+      renderDirectory();
       next.hidden = snapshot.size < 25;
       ownerStatus.textContent = snapshot.empty ? 'No players on this page.' : '';
     } catch {

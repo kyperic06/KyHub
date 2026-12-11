@@ -15,27 +15,41 @@ export const milestones = [
     game in best || Object.keys(stats).some(key => key.startsWith(game + '_'))) },
 ];
 
-export function addRun(current, run) {
+export function activityDate(at, zone) {
+  const parts = new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(at);
+  const date = Object.fromEntries(parts.map(part => [part.type,part.value]));
+  return date.year + '-' + date.month + '-' + date.day;
+}
+
+export function recentDates(at, zone) {
+  const today = Date.parse(activityDate(at,zone));
+  return Array.from({length:30},(_, i) => new Date(today - (29-i)*86400000).toISOString().slice(0,10));
+}
+
+export function addRun(current, run, zone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
   const journal = current.journal ?? [];
   if (journal.some(entry => entry.id === run.id)) return current;
   const stats = {...current.stats};
   const best = {...current.best};
   const key = run.game + '_' + run.mode;
   const previous = stats[key] ?? {played:0,wins:0,best:null};
-  const eligible = run.mode !== 'versus' && (run.game !== 'memory' || run.won);
+  const eligible = run.mode !== 'versus' && (run.game === 'memory' ? run.won : run.score > 0);
   const improved = value => value == null || (run.game === 'memory' ? run.score < value : run.score > value);
   stats[key] = {
     played:previous.played + 1,
-    wins:previous.wins + Number(run.won),
+    completed:(previous.completed ?? Math.max(previous.wins,previous.played - journal.filter(entry =>
+      entry.game === run.game && entry.mode === run.mode && !entry.finished).length)) + Number(Boolean(run.finished)),
+    wins:previous.wins + Number(run.won && run.finished),
     best:eligible && improved(previous.best) ? run.score : previous.best,
   };
-  if (run.game === 'cards' && run.won && Number.isInteger(run.moves)) {
+  if (run.game === 'cards' && run.won && run.finished && Number.isInteger(run.moves)) {
     stats[key].fewestMoves = Math.min(previous.fewestMoves ?? Infinity,run.moves);
   } else if (previous.fewestMoves !== undefined) {
     stats[key].fewestMoves = previous.fewestMoves;
   }
   if (run.mode === 'standard' && eligible && improved(best[run.game])) best[run.game] = run.score;
-  const date = new Date(run.at).toISOString().slice(0,10);
+  const activityZone = current.activityZone ?? zone;
+  const date = activityDate(run.at,activityZone);
   const latest = [date,...Object.keys(current.activity ?? {})].sort().at(-1);
   const cutoff = new Date(Date.parse(latest) - 29 * 86400000).toISOString().slice(0,10);
   const activity = Object.fromEntries(Object.entries(current.activity ?? {}).filter(([day]) => day >= cutoff));
@@ -45,5 +59,5 @@ export function addRun(current, run) {
     if (eligible && improved(previous.best)) day.records = (day.records ?? 0) + 1;
     activity[date] = day;
   }
-  return {best,stats,journal:[run,...journal].slice(0,20),activity};
+  return {...current,best,stats,journal:[run,...journal].slice(0,20),activity,activityZone};
 }

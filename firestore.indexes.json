@@ -1,0 +1,1 @@
+{"indexes":[{"collectionGroup":"ownerAudit","queryScope":"COLLECTION","fields":[{"fieldPath":"action","order":"ASCENDING"},{"fieldPath":"at","order":"DESCENDING"}]}],"fieldOverrides":[]}

@@ -34,10 +34,10 @@ test('Solitaire deals a complete unique deck and moves only legal cards', () => 
 test('journal preserves old bests and keeps challenge records separate', async () => {
   const { addRun } = await import('./arcade.mjs');
   const at = Date.UTC(2026,11,10);
-  const base = { id:'example', game:'snake', mode:'expert', score:9, at, won:false };
-  let data = addRun({best:{snake:12}},base);
+  const base = { id:'example', game:'snake', mode:'expert', score:9, at, won:false, finished:true };
+  let data = addRun({best:{snake:12}},base,'UTC');
   assert.equal(data.best.snake,12);
-  assert.deepEqual(data.stats.snake_expert,{played:1,wins:0,best:9});
+  assert.deepEqual(data.stats.snake_expert,{played:1,completed:1,wins:0,best:9});
   assert.equal(addRun(data,base),data);
   data = addRun(data,{...base,id:'old',at:at-31*86400000});
   assert.deepEqual(Object.keys(data.activity),['2026-12-10']);
@@ -45,11 +45,31 @@ test('journal preserves old bests and keeps challenge records separate', async (
 });
 test('Memory Match tracks completed personal rounds and excludes pass-and-play from personal bests', async () => {
   const { addRun } = await import('./arcade.mjs');
-  const round = {id:'one',game:'memory',mode:'standard',score:11,at:Date.now(),won:false};
+  const round = {id:'one',game:'memory',mode:'standard',score:11,at:Date.now(),won:false,finished:true};
   let data = addRun({},round);
   assert.equal(data.best.memory,undefined);
   data = addRun(data,{...round,id:'two',won:true});
   data = addRun(data,{...round,id:'three',mode:'versus',score:5,won:true});
   assert.equal(data.best.memory,11);
   assert.equal(data.stats.memory_versus.best,null);
+});
+
+test('activity uses a stable account timezone and early exits do not lower win rate', async () => {
+  const {addRun,activityDate} = await import('./arcade.mjs');
+  const at = Date.parse('2026-12-11T14:30:00Z');
+  assert.equal(activityDate(at,'Australia/Sydney'),'2026-12-12');
+  const run = {id:'one',game:'cards',mode:'standard',score:0,at,finished:false,won:false};
+  let result = addRun({},run,'Australia/Sydney');
+  assert.equal(result.best.cards,undefined);
+  assert.equal(result.stats.cards_standard.completed,0);
+  result = addRun(result,{...run,id:'two',score:52,finished:true,won:true,moves:88},'UTC');
+  assert.equal(result.stats.cards_standard.completed,1);
+  assert.equal(result.stats.cards_standard.wins,1);
+  assert.equal(result.activity['2026-12-12'].cards,2);
+});
+
+test('Solitaire replay uses the original deck and 2048 reports both moving tiles at a merge', async () => {
+  const {seededRandom} = await import('./games.mjs');
+  assert.deepEqual(deal(seededRandom(239)),deal(seededRandom(239)));
+  assert.deepEqual(slide([0,2,0,2,...Array(12).fill(0)],'left').motions,[{from:1,to:0},{from:3,to:0}]);
 });

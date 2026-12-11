@@ -16,13 +16,15 @@ service cloud.firestore {
     }
     function validProgress() {
       let data = request.resource.data;
-      return data.keys().hasOnly(['best','stats','journal','activity']) && data.best is map
+      return data.keys().hasOnly(['best','stats','journal','activity','drafts','activityZone']) && data.best is map
         && (!('stats' in data) || (data.stats is map && data.stats.keys().hasOnly([
           'snake_standard','snake_relaxed','snake_expert','snake_obstacles','snake_timed',
           'tiles_standard','cards_standard','memory_standard','memory_relaxed','memory_expert','memory_versus'])))
         && (!('journal' in data) || (data.journal is list && data.journal.size() <= 20))
         && data.best.keys().hasOnly(['snake','tiles','cards','memory'])
         && (!('activity' in data) || (data.activity is map && data.activity.size() <= 30))
+        && (!('drafts' in data) || (data.drafts is map && data.drafts.keys().hasOnly(['cards','tiles'])))
+        && (!('activityZone' in data) || (data.activityZone is string && data.activityZone.size() <= 80))
         && inRange(data.best,'snake',0,253)
         && inRange(data.best,'tiles',0,100000000)
         && inRange(data.best,'cards',0,52)
@@ -40,7 +42,7 @@ service cloud.firestore {
       allow get: if request.auth != null && googleUser(request.auth.uid) && resource.data.uid == request.auth.uid;
     }
     match /privateProfiles/{uid} {
-      allow get: if googleUser(uid);
+      allow get: if activePlayer(uid);
       allow list: if request.query.limit <= 25 && owner() && recentAudit();
       allow create, update: if activePlayer(uid) &&
         request.resource.data.keys().hasOnly(['email','displayName','lastSeen']) &&
@@ -80,16 +82,21 @@ service cloud.firestore {
       }
       allow get: if googleUser(uid) || (owner() && recentAudit());
       allow create, update: if owner() && request.auth.uid != uid &&
-        request.resource.data.keys().hasOnly(['banned','resetAt','auditId','until']) &&
+        request.resource.data.keys().hasOnly(['banned','resetAt','auditId','until','reason']) &&
         request.resource.data.banned is bool && request.resource.data.resetAt is timestamp &&
         audit().target == uid && audit().at == request.time &&
+        (audit().action == 'reset' ||
+          request.resource.data.resetAt == (resource == null ? timestamp.value(0) : resource.data.resetAt)) &&
         ((audit().action == 'ban' && request.resource.data.banned == true &&
-          request.resource.data.get('until',null) == audit().get('until',null)) ||
-         (audit().action == 'unban' && request.resource.data.banned == false && request.resource.data.get('until',null) == null) ||
+          request.resource.data.get('until',null) == audit().get('until',null) &&
+          request.resource.data.reason == audit().reason) ||
+         (audit().action == 'unban' && request.resource.data.banned == false && request.resource.data.get('until',null) == null &&
+          request.resource.data.get('reason',null) == null) ||
          (audit().action == 'reset' && request.resource.data.resetAt == request.time &&
-          (resource == null ? request.resource.data.banned == false && request.resource.data.get('until',null) == null :
+          (resource == null ? request.resource.data.banned == false && request.resource.data.get('until',null) == null && request.resource.data.get('reason',null) == null :
             request.resource.data.banned == resource.data.banned &&
-            request.resource.data.get('until',null) == resource.data.get('until',null))));
+            request.resource.data.get('until',null) == resource.data.get('until',null) &&
+            request.resource.data.get('reason',null) == resource.data.get('reason',null))));
     }
     match /progress/{uid} {
       function resetAudit() {
@@ -97,7 +104,7 @@ service cloud.firestore {
         let audit = getAfter(/databases/$(database)/documents/ownerAudit/$(next.auditId)).data;
         return next.resetAt == request.time && audit.action == 'reset' && audit.target == uid && audit.at == request.time;
       }
-      allow get: if googleUser(uid) || (owner() && recentAudit());
+      allow get: if activePlayer(uid) || (owner() && recentAudit());
       allow create, update: if activePlayer(uid) && validProgress() &&
         (!exists(/databases/$(database)/documents/accountStatus/$(uid)) ||
          (request.auth.token.auth_time * 1000 > get(/databases/$(database)/documents/accountStatus/$(uid)).data.resetAt.toMillis()));

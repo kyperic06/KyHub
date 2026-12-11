@@ -129,3 +129,18 @@ button.primary,#account{background:#8155ce;color:white;font-weight:700}
 .activity-bar.record{background:#ffd384}
 #profile-activity p{font-size:.86rem;color:var(--muted)}
 #owner-player form{display:flex;gap:.5rem;flex-wrap:wrap}
+header nav{display:flex;gap:.4rem;justify-content:flex-end;flex-wrap:wrap}
+header nav button{padding-inline:.62rem}
+#resume-dialog{width:min(440px,calc(100% - 2rem));padding:1.25rem;color:#f6efff;background:#25173e;border:1px solid #bda0ff;border-radius:1rem}
+#resume-dialog::backdrop{background:#0d071de6}
+#resume-dialog form,.owner-filters{display:flex;flex-wrap:wrap;gap:.5rem}
+.owner-filters{margin-block:1rem}
+.owner-filters label{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+#board{position:relative}
+.tile-grid .transition-tile{position:absolute;z-index:2;display:grid;place-items:center;pointer-events:none;border-radius:.55rem}
+.cards .card-index{font-size:clamp(.67rem,2.6vw,1.12rem);line-height:.9}
+.cards .hint-target{outline:3px solid #b2ffda;box-shadow:0 0 16px #86ffd4a0}
+.cards .selected{outline:2px solid #ffe49a;box-shadow:0 0 12px #ffdb7e91}
+@media(max-width:400px){header{align-items:flex-start}.cards .card-index-bottom{display:none}}
+#ban-notice{border-color:#ff9aaf;background:#402036;color:#fff3f7}
+#ban-notice h2{color:#ffc2cf}

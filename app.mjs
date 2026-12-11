@@ -1,5 +1,5 @@
-import {modes} from './arcade.mjs?v=9';
-import {directions, shuffle, slide, spawn, snakeStep, deal, suits, solitaireMove, drawCard} from './games.mjs?v=9';
+import {modes} from './arcade.mjs?v=10';
+import {directions, shuffle, slide, spawn, snakeStep, deal, seededRandom, suits, solitaireMove, drawCard} from './games.mjs?v=10';
 
 const byId = id => document.getElementById(id);
 const board = byId('board');
@@ -13,7 +13,8 @@ const games = {
 };
 let game, state, timer, score, ended, moveDirection;
 let accountRecords = null, accountUid = null, cloud;
-let round;
+let round, resetAt = 0, saving = false, saveTimer, ownerAllowed = false;
+const pending = new Map();
 const modeSelect = byId('mode');
 const abbreviateTime = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
 const obstacles = new Set([37,38,39,40,66,82,98,157,173,189,215,216,217,218]);
@@ -101,6 +102,101 @@ function updateScore(value, save = true) {
   const best = mode === 'standard' ? accountRecords?.best?.[game] : accountRecords?.stats?.[game + '_' + mode]?.best;
   byId('best').textContent = 'Best ' + (best ?? '—');
 }
+function outbox(uid) {
+  if (pending.has(uid)) return pending.get(uid);
+  let rows = [];
+  try { rows = JSON.parse(localStorage.getItem('kyhub-outbox:' + uid)) ?? []; } catch { /* storage unavailable */ }
+  if (!Array.isArray(rows)) rows = [];
+  pending.set(uid,rows);
+  return rows;
+}
+
+function keepOutbox(uid,rows) {
+  pending.set(uid,rows);
+  try {
+    if (rows.length) localStorage.setItem('kyhub-outbox:' + uid,JSON.stringify(rows));
+    else localStorage.removeItem('kyhub-outbox:' + uid);
+  } catch { /* in-memory retry remains available */ }
+}
+
+function queueSave(item, uid, immediate = false) {
+  if (!uid || uid !== accountUid || !cloud) return;
+  const rows = outbox(uid).filter(row => item.run || row.run || row.draft.game !== item.draft.game);
+  keepOutbox(uid,[...rows,item]);
+  clearTimeout(saveTimer);
+  if (immediate) void flushSaves();
+  else saveTimer = setTimeout(flushSaves,650);
+}
+
+async function flushSaves() {
+  const uid = accountUid;
+  if (saving || !uid || !cloud) return;
+  saving = true;
+  try {
+    while (uid === accountUid && outbox(uid).length) {
+      const item = outbox(uid)[0];
+      const at = item.run?.at ?? item.draft.updatedAt;
+      if (at <= resetAt) {
+        keepOutbox(uid,outbox(uid).filter(entry => entry !== item));
+        continue;
+      }
+      const result = item.run ? await cloud.saveRun(item.run,uid,item.draft) : await cloud.saveDraft(item.draft,uid);
+      keepOutbox(uid,outbox(uid).filter(entry => entry !== item));
+      if (item.run?.finished && round?.id === item.run.id) {
+        byId('recap-save').textContent = result ? 'New personal best · Saved' : 'Saved to your arcade journal';
+      }
+    }
+    if (uid === accountUid) {
+      byId('retry-save').hidden = true;
+      byId('retry-progress').hidden = true;
+    }
+  } catch {
+    if (uid === accountUid) {
+      byId('account-status').textContent = 'Progress is waiting to sync.';
+      byId('retry-save').hidden = false;
+      byId('retry-progress').hidden = false;
+      if (!byId('recap').hidden) byId('recap-save').textContent = 'Save pending. Try again when connected.';
+    }
+  } finally {
+    saving = false;
+    if (uid !== accountUid && accountUid) void flushSaves();
+  }
+}
+
+function resumable(key) { return key === 'tiles' || key === 'cards'; }
+
+function checkpoint() {
+  if (!round?.played || ended || !resumable(game) || round.uid !== accountUid || !accountUid) return;
+  const snapshot = game === 'tiles' ? {board:state.board.slice(),reached:Boolean(state.reached)} : cardSnapshot();
+  queueSave({draft:{game,id:round.id,score,seed:round.seed,state:snapshot,updatedAt:Date.now(),
+    elapsed:Math.round((performance.now() - round.startedAt)/1000)}},round.uid);
+}
+
+function openGame(key) {
+  if (!accountUid) {
+    byId('account-status').textContent ||= 'Sign in with Google to play.';
+    byId('account').focus();
+    return;
+  }
+  if (!resumable(key)) { start(key); return; }
+  const local = outbox(accountUid).filter(item => item.draft?.game === key).at(-1)?.draft;
+  const remote = accountRecords?.drafts?.[key];
+  const draft = local && local.updatedAt >= (remote?.updatedAt ?? 0) ? local : remote;
+  if (!draft?.state || draft.updatedAt <= resetAt) { start(key); return; }
+  const dialog = byId('resume-dialog');
+  const uid = accountUid;
+  dialog.returnValue = 'cancel';
+  dialog.addEventListener('close',() => {
+    if (uid !== accountUid) return;
+    if (dialog.returnValue === 'resume') start(key,'standard',draft.seed,draft);
+    if (dialog.returnValue === 'new') {
+      start(key,'standard',draft.seed,draft);
+      start(key);
+    }
+  },{once:true});
+  dialog.showModal();
+}
+
 function recordRound(finished) {
   if (!round?.played || round.recorded) return;
   const completed = round;
@@ -118,16 +214,12 @@ function recordRound(finished) {
   if (finished) {
     byId('recap').hidden = false;
     byId('recap-result').textContent = detail + ' · ' + abbreviateTime(elapsed) + (run.moves == null ? '' : ' · ' + run.moves + ' moves');
-    byId('recap-save').textContent = 'Guest round. Sign in before playing to save progress.';
+    byId('recap-save').textContent = 'Saving round…';
   }
   if (!completed.uid || completed.uid !== accountUid || !cloud) return;
   if (finished) byId('recap-save').textContent = 'Saving round…';
-  cloud.saveRun(run,completed.uid).then(record => {
-    if (finished && round === completed) byId('recap-save').textContent = record ? 'New personal best · Saved' : 'Saved to your arcade journal';
-  }).catch(() => {
-    if (finished && round === completed) byId('recap-save').textContent = 'The round could not be saved.';
-    byId('account-status').textContent = 'A round could not be saved. Check your connection.';
-  });
+  const draft = resumable(game) ? {game,clearId:completed.id,updatedAt:Date.now()} : null;
+  queueSave({run,...(draft ? {draft} : {})},completed.uid,true);
 }
 
 function finish(message) {
@@ -162,6 +254,44 @@ function snakeDelay() {
   return Math.max(round.mode === 'relaxed' ? 128 : 62,base - score * 4);
 }
 
+function countdown() {
+  let remaining = 3;
+  const pause = controls.querySelector('.primary');
+  pause.textContent = 'Pause';
+  function tick() {
+    if (remaining > 0) {
+      status.textContent = 'Starting in ' + remaining--;
+      timer = setTimeout(tick,650);
+      return;
+    }
+    status.textContent = '';
+    round.played = true;
+    state.lastTick = performance.now();
+    timer = setTimeout(snakeFrame,snakeDelay());
+  }
+  tick();
+}
+
+function animateTiles(previous,next) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const destinations = board.querySelectorAll('.tile-grid .cell');
+  const bounds = board.getBoundingClientRect();
+  for (const {from,to} of next.motions) {
+    if (from === to || !previous[from]?.element) continue;
+    const {element,rect} = previous[from];
+    const target = destinations[to].getBoundingClientRect();
+    const ghost = element.cloneNode(true);
+    ghost.classList.add('transition-tile');
+    ghost.classList.remove('cell');
+    ghost.setAttribute('aria-hidden','true');
+    Object.assign(ghost.style,{left:rect.left-bounds.left+'px',top:rect.top-bounds.top+'px',width:rect.width+'px',height:rect.height+'px'});
+    board.querySelector('.tile-grid').append(ghost);
+    ghost.animate([{transform:'translate(0,0)',opacity:.86},
+      {transform:'translate('+(target.left-rect.left)+'px,'+(target.top-rect.top)+'px)',opacity:.2}],
+      {duration:145,easing:'ease-out'}).finished.then(() => ghost.remove(),() => {});
+  }
+}
+
 function directional(direction) {
   if (ended) return;
   if (game === 'snake') {
@@ -169,29 +299,25 @@ function directional(direction) {
     const [dx,dy] = directions[direction];
     if (x+dx === 0 && y+dy === 0) return;
     state.next = direction;
-    if (!timer) {
-      status.textContent = '';
-      round.played = true;
-      state.lastTick = performance.now();
-      timer = setTimeout(snakeFrame, snakeDelay());
-      const pause = controls.querySelector('.primary');
-      if (pause) pause.textContent = 'Pause';
-    }
+    if (!timer) countdown();
   }
   if (game === 'tiles') {
     const next = slide(state.board, direction);
     if (next.changed) {
+      const previous = [...board.querySelectorAll('.tile-grid .cell')].map(element => ({element,rect:element.getBoundingClientRect()}));
       round.played = true;
       state.board = spawn(next.board);
       state.merged = next.points > 0;
       updateScore(score + next.points);
       render();
+      animateTiles(previous,next);
     }
     if (state.board.includes(2048) && !state.reached) {
       state.reached = true;
       status.textContent = 'You reached 2048!';
     }
     if (Object.keys(directions).every(key => !slide(state.board,key).changed)) finish('No moves left');
+    else if (next.changed) checkpoint();
   }
 }
 function flip(index) {
@@ -219,7 +345,9 @@ function flip(index) {
         state.open = [];
         state.locked = false;
         if (round.mode === 'versus') state.turn = 1 - state.turn;
+        const restore = board.contains(document.activeElement);
         render();
+        if (restore) board.querySelectorAll('button')[index]?.focus({preventScroll:true});
       }, 700);
     }
   }
@@ -242,6 +370,7 @@ function draw() {
   rememberCards(cardSnapshot());
   state.selected = null;
   drawCard(state);
+  checkpoint();
   render();
 }
 function undoCard() {
@@ -249,6 +378,7 @@ function undoCard() {
   Object.assign(state,state.history.pop(),{selected:null,hint:null});
   updateScore(state.foundations.reduce((sum,pile) => sum + pile.length,0),false);
   status.textContent = 'Last move undone.';
+  checkpoint();
   render();
 }
 function hintCard() {
@@ -272,15 +402,27 @@ function hintCard() {
 }
 function selectCard(target, selectable) {
   if (ended) return;
-  const previous = state.selected ? cardSnapshot() : null;
+  const beforeSelection = cardSnapshot();
+  const previous = state.selected ? beforeSelection : null;
   if (previous && target.type !== 'waste' && solitaireMove(state,state.selected,target)) {
     rememberCards(previous);
     state.selected = null;
     const total = state.foundations.reduce((sum,pile) => sum + pile.length,0);
     updateScore(total);
     if (total === 52) finish('You cleared the deck!');
+    else checkpoint();
   } else {
     state.selected = selectable ? target : null;
+    const source = target.type === 'waste' ? state.waste.at(-1) : state.piles[target.pile]?.[target.index];
+    if (selectable && source &&
+        solitaireMove(state,target,{type:'foundation',pile:source.s})) {
+      rememberCards(previous ?? beforeSelection);
+      state.selected = null;
+      const total = state.foundations.reduce((sum,pile) => sum + pile.length,0);
+      updateScore(total);
+      if (total === 52) finish('You cleared the deck!');
+      else checkpoint();
+    }
   }
   render();
 }
@@ -391,23 +533,25 @@ function render() {
     });
   }
 }
-function start(key, mode = 'standard') {
+function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32Array(1))[0], draft = null) {
+  if (!accountUid) return;
   if (!byId('play').hidden) recordRound(false);
   unlockAudio();
   clearInterval(timer);
   clearTimeout(timer);
   timer = undefined;
   game = key;
-  round = {uid:accountUid,id:crypto.randomUUID(),mode,played:false,recorded:false,startedAt:performance.now()};
+  round = {uid:accountUid,id:draft?.id ?? crypto.randomUUID(),mode,seed,played:Boolean(draft),recorded:false,
+    startedAt:performance.now() - (draft?.elapsed ?? 0)*1000};
   byId('recap').hidden = true;
+  byId('replay').hidden = key !== 'cards';
   modeSelect.replaceChildren(...Object.entries(modes[key]).map(([id,label]) => new Option(label,id,id === mode,id === mode)));
   byId('mode-label').hidden = modeSelect.options.length < 2;
   ended = false;
   moveDirection = ['snake','tiles'].includes(key) ? directional : null;
   board.className = 'board-' + key;
   board.classList.toggle('swipe',Boolean(moveDirection));
-  byId('lobby').hidden = true;
-  byId('play').hidden = false;
+  showScreen('play');
   byId('game-title').textContent = games[key].title;
   byId('help').textContent = explanations[key];
   status.textContent = '';
@@ -429,26 +573,26 @@ function start(key, mode = 'standard') {
         pause.textContent = 'Resume';
       } else {
         directional(state.next);
-        pause.textContent = 'Pause';
       }
     }, 'primary');
     controls.append(pause);
   }
-  if (key === 'tiles') state = {board:spawn(spawn(Array(16).fill(0)))};
+  if (key === 'tiles') state = draft?.state ?? {board:spawn(spawn(Array(16).fill(0)))};
   if (key === 'cards') {
-    state = {...deal(),moves:0,history:[]};
+    state = {...(draft?.state ?? {...deal(seededRandom(seed)),moves:0}),history:[]};
     controls.append(button('Hint',hintCard),button('Undo',undoCard));
   }
   if (key === 'memory') {
     const selected = symbols.slice(0,mode === 'relaxed' ? 6 : mode === 'expert' ? 12 : 8);
     state = {deck:shuffle([...selected,...selected]),open:[],matched:new Set(),locked:false,turn:0,playerScores:[0,0]};
   }
-  updateScore(0,false);
+  updateScore(draft?.score ?? 0,false);
   render();
   byId('back').focus();
 }
 for (const [key,{title,symbol,description}] of Object.entries(games)) {
-  const tile = button('', () => start(key), 'game game-' + key);
+  const tile = button('', () => openGame(key), 'game game-' + key);
+  tile.setAttribute('aria-disabled','true');
   const art = document.createElement('span');
   art.className = 'game-art';
   art.setAttribute('aria-hidden','true');
@@ -466,14 +610,35 @@ byId('show-help').addEventListener('click', () => {
 });
 modeSelect.addEventListener('change',() => start(game,modeSelect.value));
 byId('restart').addEventListener('click', () => start(game,round.mode));
-byId('back').addEventListener('click', () => {
-  recordRound(false);
-  clearInterval(timer);
+function showScreen(screen) {
+  for (const id of ['lobby','profile','owner-panel','play']) byId(id).hidden = id !== screen;
+}
+function leavePlay() {
+  if (byId('play').hidden) return;
+  if (resumable(game) && round.uid && round.uid === accountUid) checkpoint();
+  else recordRound(false);
   clearTimeout(timer);
+  timer = undefined;
   moveDirection = null;
-  byId('play').hidden = true;
-  byId('lobby').hidden = false;
-  byId('games').querySelector('button').focus();
+  void flushSaves();
+}
+function navigate(screen) {
+  leavePlay();
+  showScreen(screen);
+  if (screen === 'lobby') byId('games').querySelector('button').focus();
+}
+byId('back').addEventListener('click',() => navigate('lobby'));
+for (const link of document.querySelectorAll('.home-nav')) link.addEventListener('click',() => navigate('lobby'));
+byId('profile-nav').addEventListener('click',() => { if (accountUid) navigate('profile'); });
+byId('owner-nav').addEventListener('click',() => { if (ownerAllowed) navigate('owner-panel'); });
+byId('replay').addEventListener('click',() => start('cards','standard',round.seed));
+byId('retry-save').addEventListener('click',flushSaves);
+byId('retry-progress').addEventListener('click',flushSaves);
+window.addEventListener('online',flushSaves);
+window.addEventListener('pagehide',() => {
+  if (byId('play').hidden) return;
+  if (resumable(game)) checkpoint();
+  else recordRound(false);
 });
 document.addEventListener('keydown', event => {
   const direction = event.key.startsWith('Arrow') ? event.key.slice(5).toLowerCase() : null;
@@ -498,14 +663,25 @@ board.addEventListener('pointerup', event => {
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed',error));
 
-import('./cloud.mjs?v=9').then(module => {
+import('./cloud.mjs?v=10').then(module => {
   cloud = module;
   const account = byId('account');
   account.hidden = false;
-  cloud.connectAccount(account,byId('account-status'),(progress,uid) => {
+  cloud.connectAccount(account,byId('account-status'),(progress,uid,lastReset = 0) => {
+    const changed = uid !== accountUid;
     accountRecords = progress;
     accountUid = uid;
+    resetAt = lastReset;
+    byId('profile-nav').hidden = !uid;
+    byId('retry-progress').hidden = !uid || !outbox(uid).length;
+    for (const tile of document.querySelectorAll('.game')) tile.setAttribute('aria-disabled',String(!uid));
+    if (!uid && (!byId('profile').hidden || !byId('play').hidden)) navigate('lobby');
+    if (uid && changed) void flushSaves();
     if (game !== undefined && !byId('play').hidden) updateScore(score,false);
   });
-  cloud.connectProfile();
-}).catch(() => { byId('account-status').textContent = 'Online services unavailable. Guest rounds are unsaved.'; });
+  cloud.connectProfile(allowed => {
+    ownerAllowed = allowed;
+    byId('owner-nav').hidden = !allowed;
+    if (!allowed && !byId('owner-panel').hidden) navigate('lobby');
+  });
+}).catch(() => { byId('account-status').textContent = 'Sign-in is unavailable. Reconnect to play.'; });

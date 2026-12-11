@@ -7,37 +7,32 @@
 <title>KyHub Arcade</title>
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./style.css?v=6">
 </head>
 <body>
 <header><a href="./" class="brand">◈ KyHub</a><button id="account" hidden disabled>Sign in with Google</button></header>
 <main>
 <section id="lobby">
 <div class="hero"><p class="eyebrow">KYHUB ARCADE</p><h1>Play among<br>the stars.</h1><p>Pick a game and beat your personal best.</p></div>
-<h2>Games</h2>
+<h2>Choose a game</h2>
 <div id="games"></div>
 <section id="profile" hidden class="account-panel" aria-labelledby="profile-title">
 <h2 id="profile-title">Your profile</h2><p id="profile-email"></p><form id="profile-form">
 <label for="profile-name">Display name</label> <input id="profile-name" maxlength="32" required> <button>Save profile</button></form>
-<p id="profile-status" role="status"></p><ul id="profile-bests"></ul></section>
+<p id="profile-status" role="status"></p><h3>Personal bests</h3><ul id="profile-bests" class="profile-bests"></ul></section>
 <section id="owner-panel" hidden class="account-panel" aria-labelledby="owner-title">
 <h2 id="owner-title">Owner Centre</h2><button id="owner-load">View registered players</button>
 <p id="owner-status" role="status"></p><ul id="owner-accounts"></ul><section id="owner-player" hidden></section><button id="owner-next" hidden>Next page</button></section>
 <p id="account-status" role="status">Sign in with Google to save progress. Guest rounds are unsaved.</p>
-<section id="rankings" hidden aria-labelledby="rankings-title">
-<h2 id="rankings-title">Global leaderboard</h2>
-<label for="ranking-game">Game</label> <select id="ranking-game"></select>
-<p id="ranking-status" role="status"></p><ol id="ranking-list"></ol>
-</section>
 </section>
 <section id="play" hidden aria-labelledby="game-title">
 <button id="back">← Arcade</button><h1 id="game-title"></h1>
-<p id="help"></p><div class="stats"><span id="score"></span><span id="best"></span></div>
+<p id="help"></p><div class="stats"><span id="score"></span><span id="best"></span><span id="milestone"></span></div>
 <div id="board"></div>
 <div id="controls"></div><p id="status" role="status"></p>
 <div class="play-actions"><button id="restart">New game</button> <button id="feedback" aria-pressed="false">Sound and haptics</button></div>
 </section>
 </main>
-<script type="module" src="./app.mjs?v=5"></script>
+<script type="module" src="./app.mjs?v=6"></script>
 </body>
 </html>

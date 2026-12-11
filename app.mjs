@@ -5,7 +5,7 @@ const board = byId('board');
 const controls = byId('controls');
 const status = byId('status');
 const games = {
-  snake: { title:'Snake X', symbol:'⬢', description:'Collect energy and grow.', help:'Use arrow keys, swipe the board, or tap a direction.' },
+  snake: { title:'Snake X', symbol:'●', description:'Collect energy and grow.', help:'Use arrow keys, swipe the board, or tap a direction.' },
   tiles: { title:'2048', symbol:'▦', description:'Slide and merge matching tiles.', help:'Swipe, use arrow keys or tap a direction to merge matching tiles.' },
   cards: { title:'Solitaire', symbol:'♠', description:'Build four foundations.', help:'Draw one card at a time. Select a card or stack, then select its destination. Build down in alternating colours or up by suit on the foundations.' },
   memory: { title:'Memory Match', symbol:'✦', description:'Turn over cards and find pairs.', help:'Turn over two cards at a time to find all eight pairs.' },
@@ -84,13 +84,14 @@ function updateScore(value, save = true) {
       });
     }
   }
-  byId('score').textContent = (game === 'memory' ? 'Turns ' : 'Score ') + score;
+  byId('score').textContent = (game === 'memory' ? 'Turns ' : game === 'cards' ? 'Foundation cards ' : 'Score ') + score;
   const best = accountRecords?.[game];
   byId('best').textContent = 'Best ' + (best ?? '—');
 }
 function finish(message) {
   ended = true;
-  clearInterval(timer);
+  clearTimeout(timer);
+  timer = undefined;
   status.textContent = message;
 }
 function snakeFrame() {
@@ -105,6 +106,7 @@ function snakeFrame() {
     if (!free.length) finish('You filled the board!');
   }
   render();
+  if (!ended) timer = setTimeout(snakeFrame, Math.max(72,160 - score * 4));
 }
 function directional(direction) {
   if (ended) return;
@@ -113,12 +115,18 @@ function directional(direction) {
     const [dx,dy] = directions[direction];
     if (x+dx === 0 && y+dy === 0) return;
     state.next = direction;
-    if (!timer) timer = setInterval(snakeFrame, 145);
+    if (!timer) {
+      status.textContent = '';
+      timer = setTimeout(snakeFrame, 160);
+      const pause = controls.querySelector('.primary');
+      if (pause) pause.textContent = 'Pause';
+    }
   }
   if (game === 'tiles') {
     const next = slide(state.board, direction);
     if (next.changed) {
       state.board = spawn(next.board);
+      state.merged = next.points > 0;
       updateScore(score + next.points);
       render();
     }
@@ -182,23 +190,66 @@ function selectCard(target, selectable) {
   }
   render();
 }
-const cardName = card => (['A','2','3','4','5','6','7','8','9','10','J','Q','K'][card.rank-1]) + card.suit;
+const rankLabel = card => ['A','2','3','4','5','6','7','8','9','10','J','Q','K'][card.rank-1];
+const suitNames = ['spades','hearts','clubs','diamonds'];
+const pipLayouts = {
+  2:[[50,23],[50,77]],3:[[50,23],[50,50],[50,77]],
+  4:[[29,23],[71,23],[29,77],[71,77]],
+  5:[[29,23],[71,23],[50,50],[29,77],[71,77]],
+  6:[[29,23],[71,23],[29,50],[71,50],[29,77],[71,77]],
+  7:[[29,23],[71,23],[29,50],[71,50],[29,77],[71,77],[50,36]],
+  8:[[29,23],[71,23],[29,50],[71,50],[29,77],[71,77],[50,36],[50,64]],
+  9:[[29,23],[71,23],[29,41],[71,41],[29,59],[71,59],[29,77],[71,77],[50,50]],
+  10:[[29,23],[71,23],[29,41],[71,41],[29,59],[71,59],[29,77],[71,77],[50,32],[50,68]],
+};
+const court = {
+  J:'<path d="M22 79 31 51 41 46 38 34 50 24 62 34 59 46 69 51 78 79Z"/><path d="m38 34 8-12 19 7-8 6M31 51 68 78M69 51 32 78"/>',
+  Q:'<path d="m22 79 9-25 11-7-3-11 5-9 12-2 7 9-4 13 10 7 9 25Z"/><path d="m36 30 2-11 8 6 4-10 4 10 8-6 2 11M31 59l19 14 19-14"/>',
+  K:'<path d="m22 79 10-25 11-6-4-13 4-8h14l4 8-4 13 11 6 10 25Z"/><path d="m37 30-2-13 10 8 5-12 5 12 10-8-2 13M30 55l40 24M74 35v32m-6-24h12"/>',
+};
 function addCard(parent, card, target, fallback, action) {
   const selected = state.selected && Object.keys(target).every(key => state.selected[key] === target[key]);
-  parent.append(button(card ? cardName(card) : fallback, action,
-    (card ? 'face ' + (card.s % 2 ? 'red' : '') : '') + (selected ? ' selected' : '')));
+  const back = !card && fallback === '◆';
+  const element = button(card || back ? '' : fallback,action,
+    'playing-card ' + (card ? 'face ' + (card.s % 2 ? 'red' : '') : back ? 'card-back' : 'card-slot') + (selected ? ' selected' : ''));
+  if (card) {
+    const rank = rankLabel(card);
+    const faceName = {A:'Ace',J:'Jack',Q:'Queen',K:'King'}[rank] ?? rank;
+    element.setAttribute('aria-label',faceName + ' of ' + suitNames[card.s]);
+    const pip = (x,y,size) => '<text x="' + x + '" y="' + y + '" font-size="' + size + '">' + card.suit + '</text>';
+    const art = card.rank === 1 ? pip(50,51,57) : card.rank > 10
+      ? '<rect x="16" y="14" width="68" height="72" rx="8" class="court-frame"/><g class="court-art">' + court[rank] + '</g>' + pip(50,60,19)
+      : pipLayouts[card.rank].map(([x,y]) => pip(x,y,17)).join('');
+    element.innerHTML = '<span class="card-index">' + rank + '<i>' + card.suit + '</i></span>' +
+      '<svg class="card-art" viewBox="0 0 100 100" aria-hidden="true">' + art + '</svg>' +
+      '<span class="card-index card-index-bottom">' + rank + '<i>' + card.suit + '</i></span>';
+  } else if (back) {
+    element.setAttribute('aria-label','Face-down card');
+  } else {
+    element.setAttribute('aria-label',target.type === 'foundation' ? suitNames[target.pile] + ' foundation' : target.type === 'waste' ? 'Empty discard pile' : 'Empty tableau column');
+  }
+  parent.append(element);
 }
 function render() {
   board.replaceChildren();
+  const milestone = byId('milestone');
+  milestone.textContent = game === 'tiles' ? 'Highest tile ' + Math.max(...state.board) :
+    game === 'memory' ? 'Pairs ' + state.matched.size / 2 + ' / 8' :
+    game === 'cards' ? 'Deck ' + state.stock.length : 'Speed ' + (1 + Math.floor(Math.min(score,22) / 4));
   if (game === 'snake') {
     const area = grid(16,'snake');
-    for (let i = 0; i < 256; i++) cell(area,'',i === state.body[0] ? 'head' : state.body.includes(i) ? 'body' : i === state.food ? 'food' : '');
+    for (let i = 0; i < 256; i++) {
+      const part = state.body.indexOf(i);
+      const square = cell(area,'',part === 0 ? 'head' : part > 0 ? 'body' : i === state.food ? 'food' : '');
+      if (part > 0) square.style.setProperty('--trail',Math.max(.46,1 - part / state.body.length * .54));
+      if (part === 0) square.dataset.direction = state.direction;
+    }
   }
   if (game === 'tiles') {
-    const area = grid(4);
+    const area = grid(4,state.merged ? 'tile-grid merged' : 'tile-grid');
     state.board.forEach(value => {
       const tile = cell(area,value || '',value ? 'number' : '');
-      if (value) tile.style.setProperty('--shade',(275 + Math.log2(value)*13)%360);
+      if (value) tile.dataset.value = value;
     });
   }
   if (game === 'memory') {
@@ -206,7 +257,11 @@ function render() {
     state.deck.forEach((value,i) => {
       const matched = state.matched.has(i);
       const visible = matched || state.open.includes(i);
-      const card = button(visible ? value : '✧', () => flip(i), 'cell' + (matched ? ' matched' : ''));
+      const card = button('', () => flip(i), 'cell memory-card' + (visible ? ' revealed' : '') + (matched ? ' matched' : ''));
+      const symbol = document.createElement('span');
+      symbol.textContent = visible ? value : '✦';
+      card.dataset.symbol = visible ? value : '';
+      card.append(symbol);
       card.setAttribute('aria-label', 'Card ' + (i+1) + (visible ? ' ' + value : ' hidden'));
       card.setAttribute('aria-disabled', String(matched));
       area.append(card);
@@ -222,7 +277,7 @@ function render() {
       const target = {type:'foundation',pile:i};
       addCard(upper,pile.at(-1),target,suits[i],() => selectCard(target,false));
     });
-    const lower = grid(7,'cards');
+    const lower = grid(7,'cards tableau');
     lower.style.marginTop = '.75rem';
     state.piles.forEach((pile,i) => {
       const column = document.createElement('div');
@@ -247,6 +302,7 @@ function start(key) {
   roundUid = accountUid;
   ended = false;
   moveDirection = ['snake','tiles'].includes(key) ? directional : null;
+  board.className = 'board-' + key;
   board.classList.toggle('swipe',Boolean(moveDirection));
   byId('lobby').hidden = true;
   byId('play').hidden = false;
@@ -255,11 +311,25 @@ function start(key) {
   status.textContent = '';
   controls.replaceChildren();
   if (moveDirection) for (const direction of ['left','up','down','right']) {
-    controls.append(button(direction, () => directional(direction)));
+    const arrow = button({left:'←',up:'↑',down:'↓',right:'→'}[direction], () => directional(direction), 'arrow');
+    arrow.setAttribute('aria-label',direction);
+    controls.append(arrow);
   }
   if (key === 'snake') {
     state = {body:[136,135,134], direction:'right',next:'right',food:141};
-    controls.append(button('Start', () => directional(state.next)));
+    const pause = button('Start', () => {
+      if (ended) return;
+      if (timer) {
+        clearTimeout(timer);
+        timer = undefined;
+        status.textContent = 'Paused';
+        pause.textContent = 'Resume';
+      } else {
+        directional(state.next);
+        pause.textContent = 'Pause';
+      }
+    }, 'primary');
+    controls.append(pause);
   }
   if (key === 'tiles') state = {board:spawn(spawn(Array(16).fill(0)))};
   if (key === 'cards') state = deal();
@@ -272,7 +342,11 @@ function start(key) {
   byId('back').focus();
 }
 for (const [key,{title,symbol,description}] of Object.entries(games)) {
-  const tile = button('', () => start(key), 'game');
+  const tile = button('', () => start(key), 'game game-' + key);
+  const art = document.createElement('span');
+  art.className = 'game-art';
+  art.setAttribute('aria-hidden','true');
+  tile.append(art);
   for (const [tag,value] of [['b',symbol],['strong',title],['small',description]]) {
     const label = document.createElement(tag);
     label.textContent = value;
@@ -312,37 +386,14 @@ board.addEventListener('pointerup', event => {
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed',error));
 
-import('./cloud.mjs?v=5').then(module => {
+import('./cloud.mjs?v=6').then(module => {
   cloud = module;
   const account = byId('account');
-  const rankingGame = byId('ranking-game');
-  const rankingList = byId('ranking-list');
-  const rankingStatus = byId('ranking-status');
   account.hidden = false;
-  byId('rankings').hidden = false;
   cloud.connectAccount(account,byId('account-status'),(progress,uid) => {
     accountRecords = progress;
     accountUid = uid;
     if (game !== undefined && !byId('play').hidden) updateScore(score,false);
   });
   cloud.connectProfile();
-  for (const [key,info] of Object.entries(games)) {
-    rankingGame.add(new Option(info.title,key));
-  }
-  let stop = () => {};
-  function rank() {
-    stop();
-    rankingList.replaceChildren();
-    rankingStatus.textContent = 'Connecting…';
-    stop = cloud.watchLeaderboard(rankingGame.value,(rows,fromCache) => {
-      rankingList.replaceChildren(...rows.map(row => {
-        const item = document.createElement('li');
-        item.textContent = (row.displayName ?? 'Player') + ' · ' + row.score;
-        return item;
-      }));
-      rankingStatus.textContent = fromCache ? 'Offline' : rows.length ? '' : 'No verified scores yet.';
-    }, () => { rankingStatus.textContent = 'Leaderboard unavailable'; });
-  }
-  rankingGame.addEventListener('change',rank);
-  rank();
 }).catch(() => { byId('account-status').textContent = 'Online services unavailable. Guest rounds are unsaved.'; });

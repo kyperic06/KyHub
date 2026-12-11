@@ -89,11 +89,5 @@ service cloud.firestore {
          (request.auth.token.auth_time * 1000 > get(/databases/$(database)/documents/accountStatus/$(uid)).data.resetAt.toMillis()));
       allow delete: if owner() && request.auth.uid != uid && resetAudit();
     }
-    match /leaderboards/{game}/scores/{uid} {
-      allow get: if game in ['snake','tiles','cards','memory'];
-      allow list: if game in ['snake','tiles','cards','memory'] && request.query.limit <= 20;
-      // Trusted score verification must precede publication through the Admin SDK.
-      allow write: if false;
-    }
   }
 }

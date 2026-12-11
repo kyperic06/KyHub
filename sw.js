@@ -1,5 +1,5 @@
-const version = 'kyhub-arcade-v5';
-const assets = ['./', './index.html', './style.css', './app.mjs?v=5', './games.mjs', './cloud.mjs?v=5', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const version = 'kyhub-arcade-v6';
+const assets = ['./', './index.html', './style.css?v=6', './app.mjs?v=6', './games.mjs', './cloud.mjs?v=6', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => event.waitUntil(caches.open(version).then(cache => cache.addAll(assets.map(url => new Request(url,{cache:"reload"})))).then(() => self.skipWaiting())));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(
   keys.filter(key => key.startsWith('kyhub-arcade-') && key !== version).map(key => caches.delete(key))

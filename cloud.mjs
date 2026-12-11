@@ -1,6 +1,6 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import {collection, doc, getDocFromServer, getDoc, getDocs, getFirestore, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, Timestamp, writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import {collection, doc, getDocFromServer, getDoc, getDocs, getFirestore, limit, onSnapshot, query, runTransaction, serverTimestamp, setDoc, startAfter, Timestamp, writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 
 const app = initializeApp({
   apiKey: 'AIzaSyB5VV5H609AKuO6SnORj3KBiQxOg5nsKGo',
@@ -73,14 +73,6 @@ export async function savePersonalBest(game, score, expectedUid) {
   });
 }
 
-export function watchLeaderboard(game, render, failed) {
-  return onSnapshot(query(collection(db,'leaderboards',game,'scores'),
-    orderBy('score', game === 'memory' ? 'asc' : 'desc'),limit(20)),
-  { includeMetadataChanges:true }, snapshot => {
-    render(snapshot.docs.map(entry => ({ uid:entry.id,...entry.data() })),snapshot.metadata.fromCache);
-  }, failed);
-}
-
 export function connectProfile() {
   const element = id => document.getElementById(id);
   const panel = element('profile');
@@ -133,9 +125,10 @@ export function connectProfile() {
     if (version !== generation) return;
     unsubscribe = onSnapshot(doc(db,'progress',user.uid),snapshot => {
       if (version !== generation) return;
-      element('profile-bests').replaceChildren(...Object.entries(snapshot.get('best') ?? {}).map(([game,score]) => {
+      element('profile-bests').replaceChildren(...Object.entries(gameNames).map(([game,name]) => {
+        const score = snapshot.get('best')?.[game];
         const row = document.createElement('li');
-        row.textContent = gameNames[game] + ' · ' + score;
+        row.textContent = name + ' · ' + (score === undefined ? 'No games saved yet' : game === 'memory' ? score + ' turns' : score);
         return row;
       }));
     }, () => {});

@@ -114,3 +114,18 @@ button.primary,#account{background:#8155ce;color:white;font-weight:700}
 .profile-bests{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:.5rem;list-style:none;padding:0!important}
 .profile-bests li{background:#120a2580;padding:.55rem;border:1px solid #a68ad087;border-radius:.55rem}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.game-toolbar{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+#mode-label:not([hidden]){display:inline-flex;align-items:center;gap:.5rem;padding:.28rem .5rem;background:#241734;border-radius:.6rem}
+#how-to{width:min(440px,calc(100% - 2rem));padding:1.25rem;color:#f6efff;background:#25173e;border:1px solid #bda0ff;border-radius:1rem}
+#how-to::backdrop{background:#0d071de6}
+#how-to h2{margin-top:0}
+#recap{max-width:570px;margin-top:1rem}
+#recap h2{margin-bottom:.25rem}
+#recap p{margin:.25rem 0}
+.snake .cell.wall{border:1px solid #b2a3ec55;background:repeating-linear-gradient(130deg,#526076 0 2px,#283849 2px 4px)}
+.cards .hint-target{outline:2px dashed #a5ffdf;z-index:3}
+.activity-chart{display:grid;grid-template-columns:repeat(30,minmax(2px,1fr));gap:2px;align-items:end;min-height:5rem;padding:.4rem 0;border-bottom:1px solid #bd9dff85}
+.activity-bar{height:var(--height);min-height:2px;background:#ae85f6;border-radius:.18rem .18rem 0 0}
+.activity-bar.record{background:#ffd384}
+#profile-activity p{font-size:.86rem;color:var(--muted)}
+#owner-player form{display:flex;gap:.5rem;flex-wrap:wrap}

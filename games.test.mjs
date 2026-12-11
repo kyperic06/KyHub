@@ -30,3 +30,26 @@ test('Solitaire deals a complete unique deck and moves only legal cards', () => 
   assert.equal(solitaireMove(state,{type:'waste'},{type:'foundation',pile:0}),true);
   assert.deepEqual(state.foundations[0],[ace]);
 });
+
+test('journal preserves old bests and keeps challenge records separate', async () => {
+  const { addRun } = await import('./arcade.mjs');
+  const at = Date.UTC(2026,11,10);
+  const base = { id:'example', game:'snake', mode:'expert', score:9, at, won:false };
+  let data = addRun({best:{snake:12}},base);
+  assert.equal(data.best.snake,12);
+  assert.deepEqual(data.stats.snake_expert,{played:1,wins:0,best:9});
+  assert.equal(addRun(data,base),data);
+  data = addRun(data,{...base,id:'old',at:at-31*86400000});
+  assert.deepEqual(Object.keys(data.activity),['2026-12-10']);
+  assert.equal(data.journal.length,2);
+});
+test('Memory Match tracks completed personal rounds and excludes pass-and-play from personal bests', async () => {
+  const { addRun } = await import('./arcade.mjs');
+  const round = {id:'one',game:'memory',mode:'standard',score:11,at:Date.now(),won:false};
+  let data = addRun({},round);
+  assert.equal(data.best.memory,undefined);
+  data = addRun(data,{...round,id:'two',won:true});
+  data = addRun(data,{...round,id:'three',mode:'versus',score:5,won:true});
+  assert.equal(data.best.memory,11);
+  assert.equal(data.stats.memory_versus.best,null);
+});

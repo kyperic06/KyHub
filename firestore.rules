@@ -7,16 +7,22 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
     function activePlayer(uid) {
+      let status = get(/databases/$(database)/documents/accountStatus/$(uid));
       return googleUser(uid) && (!exists(/databases/$(database)/documents/accountStatus/$(uid)) ||
-        get(/databases/$(database)/documents/accountStatus/$(uid)).data.banned == false);
+        status.data.banned == false || ('until' in status.data && status.data.until is timestamp && status.data.until <= request.time));
     }
     function inRange(best, key, low, high) {
       return !(key in best) || (best[key] is int && best[key] >= low && best[key] <= high);
     }
     function validProgress() {
       let data = request.resource.data;
-      return data.keys().hasOnly(['best']) && data.best is map
+      return data.keys().hasOnly(['best','stats','journal','activity']) && data.best is map
+        && (!('stats' in data) || (data.stats is map && data.stats.keys().hasOnly([
+          'snake_standard','snake_relaxed','snake_expert','snake_obstacles','snake_timed',
+          'tiles_standard','cards_standard','memory_standard','memory_relaxed','memory_expert','memory_versus'])))
+        && (!('journal' in data) || (data.journal is list && data.journal.size() <= 20))
         && data.best.keys().hasOnly(['snake','tiles','cards','memory'])
+        && (!('activity' in data) || (data.activity is map && data.activity.size() <= 30))
         && inRange(data.best,'snake',0,253)
         && inRange(data.best,'tiles',0,100000000)
         && inRange(data.best,'cards',0,52)
@@ -45,13 +51,17 @@ service cloud.firestore {
         request.resource.data.lastSeen == request.time;
     }
     match /ownerAudit/{auditId} {
+      allow list: if request.query.limit <= 25 && owner() && recentAudit();
       allow create: if owner() && request.resource.data.uid == request.auth.uid &&
         ((request.resource.data.keys().hasOnly(['uid','action','at']) &&
-          request.resource.data.action in ['view_registered_players','view_player_stats']) ||
-         (request.resource.data.keys().hasOnly(['uid','action','at','target','reason']) &&
+          request.resource.data.action in ['view_registered_players','view_player_stats','view_moderation_history']) ||
+         (request.resource.data.keys().hasOnly(['uid','action','at','target','reason','until']) &&
           request.resource.data.action in ['ban','unban','reset'] &&
           request.resource.data.target is string && request.resource.data.reason is string &&
-          request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 300)) &&
+          request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 300 &&
+          (!('until' in request.resource.data) || (request.resource.data.action == 'ban' &&
+            request.resource.data.until is timestamp && request.resource.data.until > request.time &&
+            request.resource.data.until <= request.time + duration.value(31,'d'))))) &&
         request.resource.data.at == request.time;
     }
     match /ownerAccess/{uid} {
@@ -70,12 +80,16 @@ service cloud.firestore {
       }
       allow get: if googleUser(uid) || (owner() && recentAudit());
       allow create, update: if owner() && request.auth.uid != uid &&
-        request.resource.data.keys().hasOnly(['banned','resetAt','auditId']) &&
+        request.resource.data.keys().hasOnly(['banned','resetAt','auditId','until']) &&
         request.resource.data.banned is bool && request.resource.data.resetAt is timestamp &&
         audit().target == uid && audit().at == request.time &&
-        ((audit().action == 'ban' && request.resource.data.banned == true) ||
-         (audit().action == 'unban' && request.resource.data.banned == false) ||
-         (audit().action == 'reset' && request.resource.data.resetAt == request.time));
+        ((audit().action == 'ban' && request.resource.data.banned == true &&
+          request.resource.data.get('until',null) == audit().get('until',null)) ||
+         (audit().action == 'unban' && request.resource.data.banned == false && request.resource.data.get('until',null) == null) ||
+         (audit().action == 'reset' && request.resource.data.resetAt == request.time &&
+          (resource == null ? request.resource.data.banned == false && request.resource.data.get('until',null) == null :
+            request.resource.data.banned == resource.data.banned &&
+            request.resource.data.get('until',null) == resource.data.get('until',null))));
     }
     match /progress/{uid} {
       function resetAudit() {

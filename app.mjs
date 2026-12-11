@@ -1,4 +1,5 @@
-import {directions, shuffle, slide, spawn, snakeStep, deal, suits, solitaireMove} from './games.mjs';
+import {modes} from './arcade.mjs';
+import {directions, shuffle, slide, spawn, snakeStep, deal, suits, solitaireMove, drawCard} from './games.mjs';
 
 const byId = id => document.getElementById(id);
 const board = byId('board');
@@ -11,7 +12,18 @@ const games = {
   memory: { title:'Memory Match', symbol:'✦', description:'Turn over cards and find pairs.', help:'Turn over two cards at a time to find all eight pairs.' },
 };
 let game, state, timer, score, ended, moveDirection;
-let accountRecords = null, accountUid = null, roundUid = null, cloud;
+let accountRecords = null, accountUid = null, cloud;
+let round;
+const modeSelect = byId('mode');
+const abbreviateTime = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
+const obstacles = new Set([37,38,39,40,66,82,98,157,173,189,215,216,217,218]);
+const symbols = ['☀','☾','✦','♆','◇','✹','☄','◉','♜','❖','✿','§'];
+const explanations = {
+  snake:'Steer with swipes, arrows, or the direction pad. Collect energy orbs to grow. Hitting a wall, obstacle, or your own body ends the run.',
+  tiles:'Swipe or use the arrows to slide all tiles. Matching tiles merge once per move. Reach 2048 and keep playing until no moves remain.',
+  cards:'Draw cards from the stock. Stack cards in descending order with alternating colours. Move each suit to its foundation from ace to king. Use Hint for a legal move or Undo to take back your last move.',
+  memory:'Flip two cards. Matches stay visible. Find every pair. In Two players mode, pass the device after a miss. A match earns a point and another turn.',
+};
 
 const feedbackButton = byId('feedback');
 let feedbackEnabled = false;
@@ -76,38 +88,80 @@ function cell(parent, text = '', classes = '') {
 function updateScore(value, save = true) {
   if (save && (game === "memory" || value > score)) playFeedback(660);
   score = value;
-  if (save && roundUid && roundUid === accountUid && accountRecords !== null) {
-    const previous = accountRecords[game];
-    if (previous === undefined || (game === "memory" ? score < previous : score > previous)) {
-      cloud.savePersonalBest(game,score,roundUid).catch(() => {
-        byId("account-status").textContent = "Cloud save failed. Check your connection and try another run.";
-      });
-    }
+  if (save && round?.mode === 'standard' && round.uid && round.uid === accountUid && cloud &&
+      (game === 'snake' || game === 'tiles') && value > (round.submittedBest ?? accountRecords?.best?.[game] ?? 0)) {
+    const active = round;
+    active.submittedBest = value;
+    cloud.savePersonalBest(game,value,active.uid).catch(() => {
+      if (round === active) active.submittedBest = undefined;
+    });
   }
   byId('score').textContent = (game === 'memory' ? 'Turns ' : game === 'cards' ? 'Foundation cards ' : 'Score ') + score;
-  const best = accountRecords?.[game];
+  const mode = round?.mode ?? 'standard';
+  const best = mode === 'standard' ? accountRecords?.best?.[game] : accountRecords?.stats?.[game + '_' + mode]?.best;
   byId('best').textContent = 'Best ' + (best ?? '—');
 }
+function recordRound(finished) {
+  if (!round?.played || round.recorded) return;
+  const completed = round;
+  completed.recorded = true;
+  const elapsed = Math.max(0,Math.round((performance.now() - completed.startedAt) / 1000));
+  const versus = game === 'memory' && completed.mode === 'versus';
+  const won = game === 'memory' ? versus ? finished && state.playerScores[0] > state.playerScores[1] : state.matched.size === state.deck.length :
+    game === 'cards' ? score === 52 : game === 'tiles' ? Boolean(state.reached) : Boolean(state.cleared);
+  const run = { id:completed.id, game, mode:completed.mode, score:versus ? state.playerScores[0] : score,
+    won, finished, at:Date.now(), elapsed };
+  if (game === 'cards') run.moves = state.moves;
+  if (versus) run.opponent = state.playerScores[1];
+  const detail = versus ? 'Player 1 ' + run.score + ' · Player 2 ' + run.opponent
+    : run.score + (game === 'memory' ? ' turns' : game === 'cards' ? ' foundation cards' : ' points');
+  if (finished) {
+    byId('recap').hidden = false;
+    byId('recap-result').textContent = detail + ' · ' + abbreviateTime(elapsed) + (run.moves == null ? '' : ' · ' + run.moves + ' moves');
+    byId('recap-save').textContent = 'Guest round. Sign in before playing to save progress.';
+  }
+  if (!completed.uid || completed.uid !== accountUid || !cloud) return;
+  if (finished) byId('recap-save').textContent = 'Saving round…';
+  cloud.saveRun(run,completed.uid).then(record => {
+    if (finished && round === completed) byId('recap-save').textContent = record ? 'New personal best · Saved' : 'Saved to your arcade journal';
+  }).catch(() => {
+    if (finished && round === completed) byId('recap-save').textContent = 'The round could not be saved.';
+    byId('account-status').textContent = 'A round could not be saved. Check your connection.';
+  });
+}
+
 function finish(message) {
   ended = true;
   clearTimeout(timer);
   timer = undefined;
   status.textContent = message;
+  recordRound(true);
 }
 function snakeFrame() {
   state.direction = state.next;
   const next = snakeStep(state.body, state.direction, state.food, 16);
-  if (next.dead) { finish('Game over'); return; }
+  if (next.dead || state.walls.has(next.body?.[0])) { finish('Game over'); return; }
   state.body = next.body;
   if (next.ate) {
     updateScore(score + 1);
-    const free = Array.from({length:256}, (_, i) => i).filter(i => !state.body.includes(i));
+    const free = Array.from({length:256}, (_, i) => i).filter(i => !state.body.includes(i) && !state.walls.has(i));
     state.food = free[Math.floor(Math.random() * free.length)];
-    if (!free.length) finish('You filled the board!');
+    if (!free.length) { state.cleared = true; finish('You filled the board!'); }
+  }
+  if (round.mode === 'timed') {
+    const now = performance.now();
+    state.remaining = Math.max(0,state.remaining - (now - state.lastTick));
+    state.lastTick = now;
+    if (!state.remaining && !ended) finish('Time is up!');
   }
   render();
-  if (!ended) timer = setTimeout(snakeFrame, Math.max(72,160 - score * 4));
+  if (!ended) timer = setTimeout(snakeFrame, snakeDelay());
 }
+function snakeDelay() {
+  const base = {relaxed:235,expert:108,standard:160,obstacles:170,timed:150}[round.mode];
+  return Math.max(round.mode === 'relaxed' ? 128 : 62,base - score * 4);
+}
+
 function directional(direction) {
   if (ended) return;
   if (game === 'snake') {
@@ -117,7 +171,9 @@ function directional(direction) {
     state.next = direction;
     if (!timer) {
       status.textContent = '';
-      timer = setTimeout(snakeFrame, 160);
+      round.played = true;
+      state.lastTick = performance.now();
+      timer = setTimeout(snakeFrame, snakeDelay());
       const pause = controls.querySelector('.primary');
       if (pause) pause.textContent = 'Pause';
     }
@@ -125,6 +181,7 @@ function directional(direction) {
   if (game === 'tiles') {
     const next = slide(state.board, direction);
     if (next.changed) {
+      round.played = true;
       state.board = spawn(next.board);
       state.merged = next.points > 0;
       updateScore(score + next.points);
@@ -139,6 +196,7 @@ function directional(direction) {
 }
 function flip(index) {
   if (ended || state.locked || state.matched.has(index) || state.open.includes(index)) return;
+  round.played = true;
   state.open.push(index);
   if (state.open.length === 2) {
     const [first, second] = state.open;
@@ -147,9 +205,11 @@ function flip(index) {
     if (matching) {
       state.matched.add(first).add(second);
       state.open = [];
-      if (state.matched.size === 16) {
+      state.playerScores[state.turn]++;
+      if (state.matched.size === state.deck.length) {
         updateScore(score);
-        finish('You found all eight pairs!');
+        const [one,two] = state.playerScores;
+        finish(round.mode === 'versus' ? one === two ? 'It’s a tie!' : 'Player ' + (one > two ? 1 : 2) + ' wins!' : 'You found every pair!');
       }
     } else {
       state.locked = true;
@@ -158,6 +218,7 @@ function flip(index) {
         if (state !== round) return;
         state.open = [];
         state.locked = false;
+        if (round.mode === 'versus') state.turn = 1 - state.turn;
         render();
       }, 700);
     }
@@ -165,22 +226,55 @@ function flip(index) {
   render();
   board.querySelectorAll('button')[index]?.focus({preventScroll:true});
 }
+function rememberCards(previous) {
+  round.played = true;
+  state.history.push(previous);
+  if (state.history.length > 100) state.history.shift();
+  state.moves++;
+  state.hint = null;
+}
+function cardSnapshot() {
+  const {stock,piles,waste,foundations,moves} = state;
+  return structuredClone({stock,piles,waste,foundations,moves});
+}
 function draw() {
-  if (ended) return;
+  if (ended || (!state.stock.length && !state.waste.length)) return;
+  rememberCards(cardSnapshot());
   state.selected = null;
-  if (state.stock.length) {
-    const card = state.stock.pop();
-    card.up = true;
-    state.waste.push(card);
-  } else {
-    state.stock = state.waste.reverse();
-    state.waste = [];
-  }
+  drawCard(state);
   render();
+}
+function undoCard() {
+  if (ended || !state.history.length) return;
+  Object.assign(state,state.history.pop(),{selected:null,hint:null});
+  updateScore(state.foundations.reduce((sum,pile) => sum + pile.length,0),false);
+  status.textContent = 'Last move undone.';
+  render();
+}
+function hintCard() {
+  if (ended) return;
+  const positions = state.piles.flatMap((pile,p) => pile.flatMap((card,index) => card.up ? [{type:'pile',pile:p,index}] : []));
+  if (state.waste.length) positions.unshift({type:'waste'});
+  const targets = [
+    ...state.foundations.map((_,pile) => ({type:'foundation',pile})),
+    ...state.piles.map((_,pile) => ({type:'pile',pile})),
+  ];
+  for (const to of targets) for (const from of positions) {
+    if (!solitaireMove(cardSnapshot(),from,to)) continue;
+    state.hint = to;
+    state.selected = from;
+    status.textContent = to.type === 'foundation' ? 'Move the highlighted card to its suit foundation.' :
+      'Move the highlighted card or stack to the outlined column.';
+    render();
+    return;
+  }
+  status.textContent = state.stock.length || state.waste.length ? 'Try drawing from the stock.' : 'No legal moves found. Try undoing a move or starting a new deal.';
 }
 function selectCard(target, selectable) {
   if (ended) return;
-  if (state.selected && target.type !== 'waste' && solitaireMove(state,state.selected,target)) {
+  const previous = state.selected ? cardSnapshot() : null;
+  if (previous && target.type !== 'waste' && solitaireMove(state,state.selected,target)) {
+    rememberCards(previous);
     state.selected = null;
     const total = state.foundations.reduce((sum,pile) => sum + pile.length,0);
     updateScore(total);
@@ -209,9 +303,11 @@ const court = {
 };
 function addCard(parent, card, target, fallback, action) {
   const selected = state.selected && Object.keys(target).every(key => state.selected[key] === target[key]);
+  const hint = state.hint?.type === target.type && state.hint?.pile === target.pile &&
+    (target.type === 'foundation' || target.index === undefined || target.index === state.piles[target.pile].length - 1);
   const back = !card && fallback === '◆';
   const element = button(card || back ? '' : fallback,action,
-    'playing-card ' + (card ? 'face ' + (card.s % 2 ? 'red' : '') : back ? 'card-back' : 'card-slot') + (selected ? ' selected' : ''));
+    'playing-card ' + (card ? 'face ' + (card.s % 2 ? 'red' : '') : back ? 'card-back' : 'card-slot') + (selected ? ' selected' : '') + (hint ? ' hint-target' : ''));
   if (card) {
     const rank = rankLabel(card);
     const faceName = {A:'Ace',J:'Jack',Q:'Queen',K:'King'}[rank] ?? rank;
@@ -234,13 +330,15 @@ function render() {
   board.replaceChildren();
   const milestone = byId('milestone');
   milestone.textContent = game === 'tiles' ? 'Highest tile ' + Math.max(...state.board) :
-    game === 'memory' ? 'Pairs ' + state.matched.size / 2 + ' / 8' :
-    game === 'cards' ? 'Deck ' + state.stock.length : 'Speed ' + (1 + Math.floor(Math.min(score,22) / 4));
+    game === 'memory' ? round.mode === 'versus' ? 'Player ' + (state.turn + 1) + ' · ' + state.playerScores.join(' : ') : 'Pairs ' + state.matched.size / 2 + ' / ' + state.deck.length / 2 :
+    game === 'cards' ? 'Moves ' + state.moves + ' · Deck ' + state.stock.length :
+    round.mode === 'timed' ? 'Time ' + abbreviateTime(Math.ceil(state.remaining / 1000)) :
+    'Speed ' + (1 + Math.floor(Math.min(score,22) / 4));
   if (game === 'snake') {
     const area = grid(16,'snake');
     for (let i = 0; i < 256; i++) {
       const part = state.body.indexOf(i);
-      const square = cell(area,'',part === 0 ? 'head' : part > 0 ? 'body' : i === state.food ? 'food' : '');
+      const square = cell(area,'',part === 0 ? 'head' : part > 0 ? 'body' : i === state.food ? 'food' : state.walls.has(i) ? 'wall' : '');
       if (part > 0) square.style.setProperty('--trail',Math.max(.46,1 - part / state.body.length * .54));
       if (part === 0) square.dataset.direction = state.direction;
     }
@@ -253,7 +351,7 @@ function render() {
     });
   }
   if (game === 'memory') {
-    const area = grid(4,'memory');
+    const area = grid(state.deck.length === 24 ? 6 : 4,'memory');
     state.deck.forEach((value,i) => {
       const matched = state.matched.has(i);
       const visible = matched || state.open.includes(i);
@@ -293,13 +391,17 @@ function render() {
     });
   }
 }
-function start(key) {
+function start(key, mode = 'standard') {
+  if (!byId('play').hidden) recordRound(false);
   unlockAudio();
   clearInterval(timer);
   clearTimeout(timer);
   timer = undefined;
   game = key;
-  roundUid = accountUid;
+  round = {uid:accountUid,id:crypto.randomUUID(),mode,played:false,recorded:false,startedAt:performance.now()};
+  byId('recap').hidden = true;
+  modeSelect.replaceChildren(...Object.entries(modes[key]).map(([id,label]) => new Option(label,id,id === mode,id === mode)));
+  byId('mode-label').hidden = modeSelect.options.length < 2;
   ended = false;
   moveDirection = ['snake','tiles'].includes(key) ? directional : null;
   board.className = 'board-' + key;
@@ -307,7 +409,7 @@ function start(key) {
   byId('lobby').hidden = true;
   byId('play').hidden = false;
   byId('game-title').textContent = games[key].title;
-  byId('help').textContent = games[key].help;
+  byId('help').textContent = explanations[key];
   status.textContent = '';
   controls.replaceChildren();
   if (moveDirection) for (const direction of ['left','up','down','right']) {
@@ -316,7 +418,8 @@ function start(key) {
     controls.append(arrow);
   }
   if (key === 'snake') {
-    state = {body:[136,135,134], direction:'right',next:'right',food:141};
+    state = {body:[136,135,134], direction:'right',next:'right',food:141,
+      walls:mode === 'obstacles' ? obstacles : new Set(),remaining:60000};
     const pause = button('Start', () => {
       if (ended) return;
       if (timer) {
@@ -332,10 +435,13 @@ function start(key) {
     controls.append(pause);
   }
   if (key === 'tiles') state = {board:spawn(spawn(Array(16).fill(0)))};
-  if (key === 'cards') state = deal();
+  if (key === 'cards') {
+    state = {...deal(),moves:0,history:[]};
+    controls.append(button('Hint',hintCard),button('Undo',undoCard));
+  }
   if (key === 'memory') {
-    const symbols = ['☀','☾','✦','♆','◇','✹','☄','◉'];
-    state = {deck:shuffle([...symbols,...symbols]),open:[],matched:new Set(),locked:false};
+    const selected = symbols.slice(0,mode === 'relaxed' ? 6 : mode === 'expert' ? 12 : 8);
+    state = {deck:shuffle([...selected,...selected]),open:[],matched:new Set(),locked:false,turn:0,playerScores:[0,0]};
   }
   updateScore(0,false);
   render();
@@ -354,8 +460,11 @@ for (const [key,{title,symbol,description}] of Object.entries(games)) {
   }
   byId('games').append(tile);
 }
-byId('restart').addEventListener('click', () => start(game));
+byId('show-help').addEventListener('click', () => byId('how-to').showModal());
+modeSelect.addEventListener('change',() => start(game,modeSelect.value));
+byId('restart').addEventListener('click', () => start(game,round.mode));
 byId('back').addEventListener('click', () => {
+  recordRound(false);
   clearInterval(timer);
   clearTimeout(timer);
   moveDirection = null;
@@ -365,7 +474,7 @@ byId('back').addEventListener('click', () => {
 });
 document.addEventListener('keydown', event => {
   const direction = event.key.startsWith('Arrow') ? event.key.slice(5).toLowerCase() : null;
-  if (!direction || !moveDirection) return;
+  if (!direction || !moveDirection || byId('how-to').open || event.target === modeSelect) return;
   event.preventDefault();
   moveDirection(direction);
 });
@@ -386,7 +495,7 @@ board.addEventListener('pointerup', event => {
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed',error));
 
-import('./cloud.mjs?v=6').then(module => {
+import('./cloud.mjs?v=7').then(module => {
   cloud = module;
   const account = byId('account');
   account.hidden = false;

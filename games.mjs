@@ -71,3 +71,93 @@ export function solitaireMove(state, from, to) {
   if (from.type === 'pile' && source.length) source.at(-1).up = true;
   return true;
 }
+
+export const memorySymbols = ['☀','☾','✦','♆','◇','✹','☄','◉'];
+
+export function seededRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(1664525,state) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+export function snakeFood(body, random) {
+  const free = Array.from({length:256}, (_, i) => i).filter(i => !body.includes(i));
+  return free[Math.floor(random() * free.length)];
+}
+
+export function drawCard(state) {
+  if (state.stock.length) {
+    const card = state.stock.pop();
+    card.up = true;
+    state.waste.push(card);
+  } else {
+    state.stock = state.waste.reverse();
+    state.waste = [];
+  }
+}
+
+export function verifyReplay(game, seed, actions) {
+  if (!Array.isArray(actions) || !actions.length || actions.length > 20000) throw Error('Invalid replay length');
+  const random = seededRandom(seed);
+  let score = 0;
+  if (game === 'tiles') {
+    let board = spawn(spawn(Array(16).fill(0),random),random);
+    for (const direction of actions) {
+      if (!Object.hasOwn(directions,direction)) throw Error('Invalid 2048 move');
+      const next = slide(board,direction);
+      if (!next.changed) throw Error('Unchanged 2048 move');
+      board = spawn(next.board,random);
+      score += next.points;
+    }
+    return score;
+  }
+  if (game === 'snake') {
+    let body = [136,135,134], food = 141, previous = 'right';
+    for (const direction of actions) {
+      if (!Object.hasOwn(directions,direction)) throw Error('Invalid Snake direction');
+      const [x,y] = directions[previous];
+      const [dx,dy] = directions[direction];
+      if (x+dx === 0 && y+dy === 0) throw Error('Invalid Snake reversal');
+      const next = snakeStep(body,direction,food,16);
+      if (next.dead) throw Error('Snake collision');
+      body = next.body;
+      previous = direction;
+      if (next.ate) {
+        score++;
+        food = snakeFood(body,random);
+      }
+    }
+    return score;
+  }
+  if (game === 'memory') {
+    const deck = shuffle([...memorySymbols,...memorySymbols],random);
+    const matched = new Set();
+    if (actions.length % 2) throw Error('Incomplete turn');
+    for (let i = 0; i < actions.length; i += 2) {
+      const [a,b] = [actions[i],actions[i+1]];
+      if (matched.size === 16 || [a,b].some(index => !Number.isInteger(index) || index < 0 || index > 15 || matched.has(index)) || a === b) {
+        throw Error('Invalid Memory Match turn');
+      }
+      if (deck[a] === deck[b]) matched.add(a).add(b);
+      score++;
+    }
+    if (matched.size !== 16) throw Error('Incomplete Memory Match replay');
+    return score;
+  }
+  if (game === 'cards') {
+    const state = deal(random);
+    const pile = card => Number.isInteger(card?.pile) && card.pile >= 0 && card.pile < (card.type === 'foundation' ? 4 : 7);
+    for (const action of actions) {
+      if (action === 'draw') { drawCard(state); continue; }
+      const {from,to} = action ?? {};
+      const validFrom = from?.type === 'waste' ||
+        (from?.type === 'pile' && pile(from) && Number.isInteger(from.index) && from.index >= 0);
+      const validTo = ['pile','foundation'].includes(to?.type) && pile(to);
+      if (!validFrom || !validTo || !solitaireMove(state,from,to)) throw Error('Invalid Solitaire move');
+    }
+    return state.foundations.reduce((sum,pile) => sum + pile.length,0);
+  }
+  throw Error('Unknown game');
+}

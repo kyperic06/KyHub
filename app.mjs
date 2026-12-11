@@ -312,7 +312,7 @@ board.addEventListener('pointerup', event => {
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed',error));
 
-import('./cloud.mjs').then(module => {
+import('./cloud.mjs?v=5').then(module => {
   cloud = module;
   const account = byId('account');
   const rankingGame = byId('ranking-game');

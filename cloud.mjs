@@ -1,4 +1,4 @@
-import {addRun, gameNames, modes, milestones, recentDates, encodeDraft} from './arcade.mjs?v=16';
+import {addRun, gameNames, modes, milestones, recentDates, encodeDraft} from './arcade.mjs?v=17';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {addDoc, updateDoc, collection, doc, getDocFromServer, getDoc, getDocs, getFirestore, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, Timestamp, where, writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';

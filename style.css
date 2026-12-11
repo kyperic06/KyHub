@@ -273,3 +273,46 @@ textarea{font:inherit;color:inherit;background:#312050;border:1px solid var(--st
 .word-board .cell{box-shadow:inset 0 -2px #0002}
 .word-keyboard{width:100%}
 .word-keyboard>div{gap:.23rem}
+
+/* Compact arcade navigation and account settings. */
+.arcade-hero{display:flex;align-items:center;justify-content:space-between;gap:.8rem;min-height:0;padding:1rem 1.25rem;border-radius:1.15rem;background:radial-gradient(ellipse at 85% 35%,#6651a286,transparent 57%),linear-gradient(130deg,#281c49,#30205c)}
+.arcade-hero h1{margin:0 0 .25rem;font-size:clamp(2.15rem,7vw,3.7rem)}
+.arcade-hero p{margin:0;color:#ded3f3;font-size:.89rem}
+.arcade-hero .daily-actions{max-width:55%}
+.arcade-hero .daily-actions button{background:#392a65;border-color:#ab8ceb9c;min-height:38px}
+.lobby-heading{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin:.8rem 0 .5rem}
+.lobby-heading .game-heading{margin:0}
+.lobby-heading #favorite-game{margin:0;min-height:34px;padding:.25rem .5rem;font-size:.76rem}
+#lobby #games{grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem}
+@media(min-width:760px){#lobby #games{grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem}}
+#lobby #games .game-art{height:clamp(50px,14vw,85px)}
+#lobby #games .game strong{margin-top:.42rem}
+#lobby #games .game small{min-height:2.45em;margin-bottom:.45rem}
+.arcade-status{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.resume-actions{display:flex;flex-wrap:wrap;gap:.35rem;justify-content:flex-end}
+.profile-panel{width:min(620px,100%);margin-inline:auto}
+.profile-panel .screen-heading{margin-bottom:1rem}
+.profile-account,.profile-options>details{background:#201637;border:1px solid #b998e95c;border-radius:.75rem}
+.profile-account{padding:.85rem;margin-bottom:.6rem}
+.profile-identity{display:flex;align-items:center;gap:.65rem;margin-bottom:.7rem}
+.profile-icon{display:grid;place-items:center;width:2.5rem;height:2.5rem;flex:none;border-radius:.75rem;background:#563e85;color:#ecd5ff}
+.profile-identity h3,.profile-identity p{margin:0}
+#profile-email{font-size:.86rem;color:#d5c7e9;overflow-wrap:anywhere}
+#profile-form label{display:block;font-size:.82rem;margin-bottom:.25rem}
+.profile-edit{display:flex;gap:.5rem}
+.profile-edit input{flex:1;min-width:0}
+.profile-edit button{background:#6243a1}
+#profile-status:empty,#feedback-status:empty{display:none}
+.profile-options{display:grid;gap:.48rem}
+.profile-options>details>summary{padding:.62rem .85rem;cursor:pointer;font-weight:690}
+.profile-options-body{display:grid;gap:.5rem;padding:.55rem .85rem .85rem;border-top:1px solid #b998e935}
+.profile-options-body>label{display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+.profile-options-body>label select{max-width:min(60%,15rem)}
+.profile-toggles>label{justify-content:flex-start}
+#block-start-row{width:min(570px,100%);display:flex;justify-content:center;padding:0 0 .65rem}
+#block-start-row .block-toggle{min-width:8rem;font-weight:850;background:linear-gradient(135deg,#a46ef5,#7040ca)}
+@media(max-width:420px){
+  .arcade-hero{padding:.72rem .78rem;align-items:flex-start}
+  .arcade-hero p{font-size:.78rem}
+  .arcade-hero .daily-actions button{font-size:.7rem;min-height:34px;padding:.25rem .45rem}
+}

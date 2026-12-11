@@ -1,6 +1,6 @@
-import {newBlocks,moveBlocks,blockCells,landing,gradeGuess,dailyWord,wordAnswers} from './puzzles.mjs?v=16';
-import {modes,dailySolitaire,rotatingChallenge,gameNames,decodeDraft,addRun,milestones} from './arcade.mjs?v=16';
-import {directions, shuffle, slide, spawn, snakeStep, deal, seededRandom, suits, solitaireMove, drawCard} from './games.mjs?v=16';
+import {newBlocks,moveBlocks,blockCells,landing,gradeGuess,dailyWord,wordAnswers} from './puzzles.mjs?v=17';
+import {modes,dailySolitaire,rotatingChallenge,gameNames,decodeDraft,addRun,milestones} from './arcade.mjs?v=17';
+import {directions, shuffle, slide, spawn, snakeStep, deal, seededRandom, suits, solitaireMove, drawCard} from './games.mjs?v=17';
 
 const byId = id => document.getElementById(id);
 const board = byId('board');
@@ -629,7 +629,8 @@ function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32A
   round = {uid:accountUid,id:draft?.id ?? crypto.randomUUID(),mode,seed,dailyDay,played:Boolean(draft),recorded:false,
     startedAt:performance.now() - (draft?.elapsed ?? 0)*1000};
   if(byId('recap').open)byId('recap').close();
-  if(byId('block-start').open)byId('block-start').close();
+  byId('block-start-row').hidden = key !== 'blocks';
+  byId('block-start-row').replaceChildren();
   byId('replay').hidden = key !== 'cards';
   byId('restart').hidden = key === 'words';
   byId('recap-again').hidden = false;
@@ -684,7 +685,8 @@ function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32A
   if (key === 'blocks') {
     state = newBlocks();
     controls.append(button('←',()=>blockAction('left')),button('↓',()=>blockAction('down')),button('→',()=>blockAction('right')),
-      button('Rotate',()=>blockAction('rotate')),button('Drop',()=>blockAction('drop')),button('Pause',toggleBlocks,'block-toggle'));
+      button('Rotate',()=>blockAction('rotate')),button('Drop',()=>blockAction('drop')));
+    byId('block-start-row').append(button('Start',toggleBlocks,'block-toggle'));
   }
   if (key === 'words') {
     state = {answer:dailyWord(dailyDay),guesses:draft?.state?.guesses ?? [],typed:'',won:Boolean(draft?.state?.won),loading:false};
@@ -701,7 +703,7 @@ function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32A
   updateScore(draft?.score ?? 0,false);
   render();
   if(key==='words'){board.tabIndex=-1;board.focus();}
-  else if(key==='blocks')byId('block-start').showModal();
+  else if(key==='blocks')byId('block-start-row').querySelector('button').focus({preventScroll:true});
   else byId('back').focus();
 }
 for (const [key,{title,symbol,description}] of Object.entries(games)) {
@@ -732,7 +734,7 @@ function showScreen(screen,updateHistory=true) {
 }
 function leavePlay() {
   if (byId('play').hidden) return;
-  for(const id of ['block-start','recap','how-to'])if(byId(id).open)byId(id).close();
+  for(const id of ['recap','how-to'])if(byId(id).open)byId(id).close();
   if (game === 'words') { if (!ended) persistWord(); }
   else if (round.mode === 'standard' && resumable(game) && round.uid && round.uid === accountUid) checkpoint();
   else recordRound(false);
@@ -762,15 +764,12 @@ byId('recap-again').addEventListener('click',()=>{
   byId('restart').click();
 });
 byId('recap-close').addEventListener('click',()=>byId('recap').close());
-byId('block-begin').addEventListener('click',()=>{byId('block-start').close();toggleBlocks();board.tabIndex=-1;board.focus();});
-byId('block-cancel').addEventListener('click',()=>{byId('block-start').close();navigate('lobby');});
-byId('block-start').addEventListener('cancel',event=>{event.preventDefault();byId('block-cancel').click();});
 byId('end-round').addEventListener('click',()=>{
   if(ended)return; round.played=true; finish('Round ended');
 });
 byId('recap-results').addEventListener('click',()=>{byId('recap').close();navigate('results');});
 byId('results-nav').addEventListener('click',() => { if (accountUid) navigate('results'); });
-byId('game-settings').addEventListener('click',() => { if (accountUid) navigate('profile'); });
+byId('game-settings').addEventListener('click',() => { if (accountUid) {navigate('profile');byId('profile-game-settings').open=true;} });
 for (const tab of document.querySelectorAll('[data-results]')) tab.addEventListener('click',() => {
   for (const item of document.querySelectorAll('[data-results]')) item.setAttribute('aria-pressed',String(tab === item));
   for (const view of ['summary','journal','activity']) byId('results-' + view).hidden = tab.dataset.results !== view;
@@ -806,11 +805,11 @@ window.addEventListener('pagehide',() => {
   else recordRound(false);
 });
 document.addEventListener('keydown', event => {
-  if(byId('recap').open||byId('block-start').open)return;
+  if(byId('recap').open)return;
   if (!byId('play').hidden && !byId('how-to').open && event.target !== modeSelect) {
     if (game === 'blocks') {
       const key = {ArrowLeft:'left',ArrowRight:'right',ArrowDown:'down',ArrowUp:'rotate',' ':'drop',z:'rotateBack',p:'pause',Escape:'pause'}[event.key];
-      if (key) {event.preventDefault(); if(key==='pause') toggleBlocks(); else blockAction(key);}
+      if (key && (timer || key==='pause') && !(event.key===' '&&event.target.closest?.('button'))) {event.preventDefault(); if(key==='pause') toggleBlocks(); else blockAction(key);}
       return;
     }
     if (game === 'words' && (event.key === 'Backspace' || /^[a-z]$/i.test(event.key) || (event.key === 'Enter' && !event.target.closest?.('button')))) {
@@ -839,7 +838,7 @@ board.addEventListener('pointerup', event => {
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed',error));
 
-import('./cloud.mjs?v=16').then(module => {
+import('./cloud.mjs?v=17').then(module => {
   cloud = module;
   const account = byId('account');
   account.hidden = false;
@@ -877,7 +876,7 @@ import('./cloud.mjs?v=16').then(module => {
 
 function toggleBlocks() {
   if (ended) return;
-  const control = controls.querySelector('.block-toggle');
+  const control = byId('block-start-row').querySelector('.block-toggle');
   if(!control)return;
   if (timer) {
     clearTimeout(timer); timer=undefined;
@@ -886,6 +885,7 @@ function toggleBlocks() {
     return;
   }
   control.textContent='Pause';
+  if(document.activeElement===control){board.tabIndex=-1;board.focus({preventScroll:true});}
   status.textContent='';
   round.played=true;
   timer=setTimeout(blockTick,Math.max(90,1050*(.83**(state.level-1))));
@@ -940,7 +940,7 @@ function drawBlocks() {
 
 let dictionaryPromise;
 function loadDictionary() {
-  dictionaryPromise ??= fetch('./words.txt?v=16').then(response=>{
+  dictionaryPromise ??= fetch('./words.txt?v=17').then(response=>{
     if(!response.ok) throw Error('Word list unavailable');
     return response.text();
   }).then(text=>new Set([...wordAnswers,...text.split(/\s+/)]),()=>{

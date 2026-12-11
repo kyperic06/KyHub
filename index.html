@@ -7,34 +7,51 @@
 <title>KyHub Arcade</title>
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="stylesheet" href="./style.css?v=10">
+<link rel="stylesheet" href="./style.css?v=11">
 </head>
 <body>
-<header><a href="./" class="brand">◈ KyHub</a><nav aria-label="KyHub"><button id="profile-nav" hidden>Profile</button><button id="owner-nav" hidden>Owner Centre</button><button id="account" hidden disabled>Sign in with Google</button></nav></header>
+<header><a href="./" class="brand">◈ KyHub</a><nav aria-label="KyHub"><button id="results-nav" hidden>Stats &amp; results</button><button id="profile-nav" hidden>Profile</button><button id="owner-nav" hidden>Owner Centre</button><button id="account" hidden disabled>Sign in with Google</button></nav></header>
 <main>
 <section id="ban-notice" class="account-panel" role="alert" hidden aria-labelledby="ban-title"><h2 id="ban-title">Account banned</h2><p id="ban-duration"></p><p id="ban-reason"></p></section>
 <section id="lobby">
-<div class="hero"><p class="eyebrow">KYHUB ARCADE</p><h1>Play among<br>the stars.</h1><p>Pick a game and beat your personal best.</p></div>
-<h2>Choose a game</h2>
+<div class="hero compact-hero"><div><h1>Arcade</h1><p>Choose a game or pick up where you left off.</p></div><button id="daily-game" hidden>Daily Solitaire</button></div>
+<section id="continue-panel" class="resume-card" hidden aria-labelledby="continue-title"><div><h2 id="continue-title">Continue</h2><p id="continue-detail"></p></div><button id="continue-game">Resume</button></section>
+<h2 class="game-heading">Games</h2>
 <div id="games"></div><p id="account-status" role="status">Sign in with Google to play and save progress.</p><button id="retry-progress" hidden>Retry cloud save</button>
 </section>
 <section id="profile" hidden class="account-panel" aria-labelledby="profile-title">
 <button class="home-nav">← Arcade</button><h2 id="profile-title">Your profile</h2><p id="profile-email"></p><form id="profile-form">
 <label for="profile-name">Display name</label> <input id="profile-name" maxlength="32" required> <button>Save profile</button></form>
-<p id="profile-status" role="status"></p><h3>Personal bests</h3><ul id="profile-bests" class="profile-bests"></ul><h3>Arcade journal</h3><ul id="profile-journal"></ul><h3>Last 30 days</h3><div id="profile-activity"></div><h3>Milestones</h3><ul id="profile-milestones" class="profile-bests"></ul></section>
-<section id="owner-panel" hidden class="account-panel" aria-labelledby="owner-title">
-<button class="home-nav">← Arcade</button><h2 id="owner-title">Owner Centre</h2><button id="owner-load">View registered players</button> <button id="owner-history-button">Moderation history</button><section id="owner-history" hidden aria-label="Moderation history"></section><button id="owner-history-next" hidden>Older actions</button><div class="owner-filters"><label>Search this page <input id="owner-search" type="search" placeholder="Name or email"></label><label>Status <select id="owner-filter"><option value="all">All accounts</option><option value="active">Active</option><option value="banned">Banned</option></select></label></div>
-<p id="owner-status" role="status"></p><ul id="owner-accounts"></ul><section id="owner-player" hidden></section><button id="owner-next" hidden>Next page</button></section>
+<p id="profile-status" role="status"></p>
+<fieldset class="access-settings"><legend>Game accessibility</legend><label><input type="checkbox" id="large-cards"> Larger card labels</label><label><input type="checkbox" id="high-contrast"> High-contrast boards</label><label><input type="checkbox" id="sound-setting"> Sound effects</label><label><input type="checkbox" id="haptics-setting"> Haptics (on supported devices)</label></fieldset>
+</section>
+<section id="results" hidden class="account-panel" aria-labelledby="results-title">
+<button class="home-nav">← Arcade</button><h2 id="results-title">Stats &amp; results</h2>
+<div class="results-nav" aria-label="Results views"><button data-results="summary" aria-pressed="true">Personal bests</button><button data-results="journal" aria-pressed="false">Journal</button><button data-results="activity" aria-pressed="false">Activity &amp; milestones</button></div>
+<section id="results-summary"><h3>Personal bests</h3><ul id="profile-bests" class="profile-bests"></ul></section>
+<section id="results-journal" hidden><h3>Arcade journal</h3><div class="journal-filters"><label>Game <select id="journal-game"></select></label><label>Mode <select id="journal-mode"></select></label><label>Result <select id="journal-result"><option value="">All results</option><option value="won">Won</option><option value="finished">Finished</option><option value="left">Left early</option></select></label></div>
+<ul id="profile-journal"></ul><nav class="journal-pages" aria-label="Journal pages"><button id="journal-newer" hidden>Newer rounds</button><button id="journal-older" hidden>Older rounds</button></nav></section>
+<section id="results-activity" hidden><h3>Last 30 days</h3><div id="profile-activity"></div><h3>Milestones</h3><ul id="profile-milestones" class="profile-bests"></ul></section></section>
+<section id="owner-panel" hidden class="account-panel owner-panel" aria-labelledby="owner-title">
+<div class="screen-heading"><button class="home-nav">← Arcade</button><h2 id="owner-title">Owner Centre</h2></div>
+<nav class="results-nav" aria-label="Owner Centre views"><button id="owner-load" aria-pressed="true">Players</button><button id="owner-history-button" aria-pressed="false">Moderation history</button></nav>
+<div id="owner-directory" class="owner-directory">
+<section class="owner-list" aria-labelledby="owner-player-list-title"><h3 id="owner-player-list-title">Registered players</h3>
+<div class="owner-filters"><label>Search players <input id="owner-search" type="search" placeholder="Name or email"></label><label>Status <select id="owner-filter"><option value="all">All accounts</option><option value="active">Active</option><option value="banned">Banned</option></select></label></div>
+<p id="owner-status" role="status"></p><ul id="owner-accounts"></ul><button id="owner-next" hidden>Next page</button></section>
+<section id="owner-player" class="owner-detail" hidden tabindex="-1" aria-label="Selected player"></section></div>
+<section id="owner-history-view" hidden aria-labelledby="owner-history-title"><h3 id="owner-history-title">Moderation history</h3><div id="owner-history" aria-live="polite"></div><button id="owner-history-next" hidden>Older actions</button></section>
+</section>
 <section id="play" hidden aria-labelledby="game-title">
 <div class="game-toolbar"><button id="back">← Arcade</button><button id="show-help">How to play</button></div><h1 id="game-title"></h1>
 <label id="mode-label" for="mode" hidden>Mode <select id="mode"></select></label>
 <dialog id="how-to" aria-labelledby="how-to-title"><h2 id="how-to-title">How to play</h2><p id="help"></p><form method="dialog"><button>Close</button></form></dialog><div class="stats"><span id="score"></span><span id="best"></span><span id="milestone"></span></div>
 <div id="board"></div>
 <div id="controls"></div><p id="status" role="status"></p>
-<section id="recap" class="account-panel" hidden aria-labelledby="recap-title"><h2 id="recap-title">Round recap</h2><p id="recap-result"></p><p id="recap-save" role="status"></p><button id="retry-save" hidden>Retry save</button></section><div class="play-actions"><button id="restart">New game</button> <button id="replay" hidden>Replay this deal</button> <button id="feedback" aria-pressed="false">Sound and haptics</button></div>
+<section id="recap" class="account-panel" hidden aria-labelledby="recap-title"><h2 id="recap-title">Round recap</h2><p id="recap-result"></p><p id="recap-save" role="status"></p><button id="retry-save" hidden>Retry save</button></section><div class="play-actions"><button id="restart">New game</button> <button id="replay" hidden>Replay this deal</button> <button id="game-settings">Game settings</button></div>
 </section>
 <dialog id="resume-dialog" aria-labelledby="resume-title"><h2 id="resume-title">Resume your saved game?</h2><form method="dialog"><button value="cancel">Cancel</button> <button value="new">New game</button> <button value="resume">Resume</button></form></dialog>
 </main>
-<script type="module" src="./app.mjs?v=10"></script>
+<script type="module" src="./app.mjs?v=11"></script>
 </body>
 </html>

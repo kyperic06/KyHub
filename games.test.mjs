@@ -73,3 +73,14 @@ test('Solitaire replay uses the original deck and 2048 reports both moving tiles
   assert.deepEqual(deal(seededRandom(239)),deal(seededRandom(239)));
   assert.deepEqual(slide([0,2,0,2,...Array(12).fill(0)],'left').motions,[{from:1,to:0},{from:3,to:0}]);
 });
+
+test('daily Solitaire uses a shared seed, and the journal keeps more than twenty rounds', async () => {
+  const {addRun,dailySolitaire} = await import('./arcade.mjs');
+  const day = Date.parse('2026-12-11T01:00:00Z');
+  assert.deepEqual(dailySolitaire(day),dailySolitaire(day + 3600000));
+  assert.notEqual(dailySolitaire(day).seed,dailySolitaire(day + 86400000).seed);
+  let state={};
+  for (let i=0;i<24;i++) state=addRun(state,{id:String(i),game:'cards',mode:'daily',finished:true,won:true,score:52,at:day},'UTC');
+  assert.equal(state.journal.length,24);
+  assert.equal(state.best.cards,undefined);
+});

@@ -19,8 +19,8 @@ service cloud.firestore {
       return data.keys().hasOnly(['best','stats','journal','activity','drafts','activityZone']) && data.best is map
         && (!('stats' in data) || (data.stats is map && data.stats.keys().hasOnly([
           'snake_standard','snake_relaxed','snake_expert','snake_obstacles','snake_timed',
-          'tiles_standard','cards_standard','memory_standard','memory_relaxed','memory_expert','memory_versus'])))
-        && (!('journal' in data) || (data.journal is list && data.journal.size() <= 20))
+          'tiles_standard','cards_standard','cards_daily','memory_standard','memory_relaxed','memory_expert','memory_versus'])))
+        && (!('journal' in data) || (data.journal is list && data.journal.size() <= 200))
         && data.best.keys().hasOnly(['snake','tiles','cards','memory'])
         && (!('activity' in data) || (data.activity is map && data.activity.size() <= 30))
         && (!('drafts' in data) || (data.drafts is map && data.drafts.keys().hasOnly(['cards','tiles'])))
@@ -106,6 +106,8 @@ service cloud.firestore {
       }
       allow get: if activePlayer(uid) || (owner() && recentAudit());
       allow create, update: if activePlayer(uid) && validProgress() &&
+        (resource == null || !('journal' in resource.data) || resource.data.journal.size() <= 20 ||
+         ('journal' in request.resource.data && request.resource.data.journal.size() >= resource.data.journal.size())) &&
         (!exists(/databases/$(database)/documents/accountStatus/$(uid)) ||
          (request.auth.token.auth_time * 1000 > get(/databases/$(database)/documents/accountStatus/$(uid)).data.resetAt.toMillis()));
       allow delete: if owner() && request.auth.uid != uid && resetAudit();

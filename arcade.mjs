@@ -1,7 +1,7 @@
 export const modes = {
   snake: { standard:'Standard', relaxed:'Relaxed', expert:'Expert', obstacles:'Obstacle course', timed:'60-second challenge' },
   tiles: { standard:'Standard' },
-  cards: { standard:'Standard' },
+  cards: { standard:'Standard', daily:'Daily Solitaire' },
   memory: { relaxed:'Relaxed · 6 pairs', standard:'Standard · 8 pairs', expert:'Expert · 12 pairs', versus:'Two players · Pass and play' },
 };
 export const gameNames = {snake:'Snake X',tiles:'2048',cards:'Solitaire',memory:'Memory Match'};
@@ -59,5 +59,10 @@ export function addRun(current, run, zone = Intl.DateTimeFormat().resolvedOption
     if (eligible && improved(previous.best)) day.records = (day.records ?? 0) + 1;
     activity[date] = day;
   }
-  return {...current,best,stats,journal:[run,...journal].slice(0,20),activity,activityZone};
+  return {...current,best,stats,journal:[run,...journal].slice(0,200),activity,activityZone};
+}
+
+export function dailySolitaire(at = Date.now()) {
+  const day = new Date(at).toISOString().slice(0,10);
+  return {day,seed:Number(day.replaceAll('-',''))};
 }

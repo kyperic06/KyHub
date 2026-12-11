@@ -1,4 +1,4 @@
-import {addRun, gameNames, modes, milestones, recentDates} from './arcade.mjs?v=10';
+import {addRun, gameNames, modes, milestones, recentDates} from './arcade.mjs?v=11';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {collection, doc, getDocFromServer, getDoc, getDocs, getFirestore, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, Timestamp, where, writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
@@ -153,7 +153,10 @@ export function connectProfile(onOwnerAccess) {
   const player = element('owner-player');
   const history = element('owner-history');
   let selectedUid;
+  let journal = [], journalPage = 0, journalZone, directoryRequest = 0;
   const load = element('owner-load');
+  const journalGame = element('journal-game'), journalMode = element('journal-mode'), journalResult = element('journal-result');
+  journalGame.replaceChildren(new Option('All games',''),...Object.entries(gameNames).map(([key,name]) => new Option(name,key)));
   let activeUid, page, unsubscribe = () => {};
   let ownerUnsubscribe = () => {};
   let generation = 0;
@@ -172,8 +175,16 @@ export function connectProfile(onOwnerAccess) {
     player.replaceChildren();
     historyCursor = undefined;
     directoryEntries = [];
+    directoryRequest++;
+    journal = [];
+    journalPage = 0;
+    journalZone = undefined;
     historyNext.hidden = true;
-    history.hidden = true;
+    history.hidden = false;
+    element('owner-history-view').hidden = true;
+    element('owner-directory').hidden = false;
+    load.setAttribute('aria-pressed','true');
+    element('owner-history-button').setAttribute('aria-pressed','false');
     history.replaceChildren();
     profileStatus.textContent = '';
     ownerStatus.textContent = '';
@@ -204,7 +215,9 @@ export function connectProfile(onOwnerAccess) {
         row.textContent = name + ' · ' + (score === undefined || score === 0 ? 'No games saved yet' : game === 'memory' ? score + ' turns' : score);
         return row;
       }));
-      const {best = {}, stats = {}, journal = [], activity = {}} = snapshot.data() ?? {};
+      const {best = {}, stats = {}, journal:entries = [], activity = {}, activityZone} = snapshot.data() ?? {};
+      journal = entries;
+      journalZone = activityZone;
       for (const [key,modeStats] of Object.entries(stats)) {
         const [game,mode] = key.split('_');
         if (!modes[game]?.[mode]) continue;
@@ -218,13 +231,7 @@ export function connectProfile(onOwnerAccess) {
           (modeStats.fewestMoves == null ? '' : ' · Fewest winning moves ' + modeStats.fewestMoves);
         element('profile-bests').append(row);
       }
-      element('profile-journal').replaceChildren(...(journal.length ? journal : [null]).map(run => {
-        const row = document.createElement('li');
-        row.textContent = run ? gameNames[run.game] + ' · ' + modes[run.game]?.[run.mode] + ' · ' +
-          (run.won ? 'Won' : run.finished ? 'Finished' : 'Left early') + ' · ' + run.score +
-          (run.mode === 'versus' ? ' pairs vs ' + run.opponent : run.game === 'memory' ? ' turns' : ' pts') + ' · ' + new Date(run.at).toLocaleDateString() : 'Your completed and played rounds will appear here.';
-        return row;
-      }));
+      renderJournal();
       const activityPanel = element('profile-activity');
       const days = recentDates(Date.now(),snapshot.get('activityZone')).map(date => ({date,counts:activity[date] ?? {}}));
       const totals = days.map(({counts}) => Object.keys(gameNames).reduce((n,game) => n + (counts[game] ?? 0),0));
@@ -260,6 +267,38 @@ export function connectProfile(onOwnerAccess) {
       list.replaceChildren();
     });
   });
+
+  function updateJournalModes() {
+    const options = journalGame.value ? Object.entries(modes[journalGame.value]) :
+      [...new Map(Object.values(modes).flatMap(Object.entries)).keys()].map(mode =>
+        [mode,{standard:'Standard',relaxed:'Relaxed',expert:'Expert',obstacles:'Obstacle course',timed:'60-second challenge',versus:'Pass and play',daily:'Daily Solitaire'}[mode]]);
+    journalMode.replaceChildren(new Option('All modes',''),...options.map(([key,value]) => new Option(value,key)));
+  }
+  function renderJournal() {
+    const result = journalResult.value;
+    const matches = journal.filter(run => (!journalGame.value || run.game === journalGame.value) &&
+      (!journalMode.value || run.mode === journalMode.value) &&
+      (!result || (result === 'won' ? run.won && run.finished : result === 'finished' ? run.finished : !run.finished)));
+    journalPage = Math.min(journalPage,Math.max(0,Math.ceil(matches.length / 10)-1));
+    const page = matches.slice(journalPage*10,journalPage*10+10);
+    const formatter = new Intl.DateTimeFormat(undefined,{timeZone:journalZone,dateStyle:'medium'});
+    element('profile-journal').replaceChildren(...(page.length ? page : [null]).map(run => {
+      const row = document.createElement('li');
+      row.textContent = run ? [gameNames[run.game],modes[run.game]?.[run.mode],
+        run.finished ? run.won ? 'Won' : 'Finished' : 'Left early',run.score +
+        (run.mode === 'versus' ? ' pairs vs ' + run.opponent : run.game === 'memory' ? ' turns' : ' pts'),
+        run.dailyDay && 'Challenge ' + run.dailyDay,formatter.format(run.at)].filter(Boolean).join(' · ') :
+        journal.length ? 'No rounds match these filters.' : 'Your saved rounds will appear here.';
+      return row;
+    }));
+    element('journal-newer').hidden = journalPage === 0;
+    element('journal-older').hidden = matches.length <= (journalPage+1)*10;
+  }
+  updateJournalModes();
+  journalGame.addEventListener('change',() => {journalPage=0; updateJournalModes(); renderJournal();});
+  for (const filter of [journalMode,journalResult]) filter.addEventListener('change',() => {journalPage=0;renderJournal();});
+  element('journal-newer').addEventListener('click',() => {journalPage--;renderJournal();});
+  element('journal-older').addEventListener('click',() => {journalPage++;renderJournal();});
 
   element('profile-form').addEventListener('submit',async event => {
     event.preventDefault();
@@ -318,7 +357,17 @@ export function connectProfile(onOwnerAccess) {
       if (version === generation) history.textContent = 'Moderation history is unavailable.';
     }
   }
-  element('owner-history-button').addEventListener('click',() => loadModerationHistory());
+  function showOwnerView(view) {
+    const players = view === 'players';
+    element('owner-directory').hidden = !players;
+    element('owner-history-view').hidden = players;
+    load.setAttribute('aria-pressed',String(players));
+    element('owner-history-button').setAttribute('aria-pressed',String(!players));
+  }
+  element('owner-history-button').addEventListener('click',() => {
+    showOwnerView('history');
+    void loadModerationHistory();
+  });
   historyNext.addEventListener('click',() => loadModerationHistory(historyCursor));
 
   async function showPlayer(entry) {
@@ -337,6 +386,8 @@ export function connectProfile(onOwnerAccess) {
       if (version !== generation || selectedUid !== entry.id) return;
       const title = document.createElement('h3');
       title.textContent = entry.get('displayName');
+      const emailRow = document.createElement('p');
+      emailRow.textContent = entry.get('email') ?? '';
       const stats = document.createElement('ul');
       for (const [game,score] of Object.entries(progress.get('best') ?? {})) {
         const row = document.createElement('li');
@@ -365,7 +416,9 @@ export function connectProfile(onOwnerAccess) {
         item.textContent = 'No activity recorded.';
         timeline.append(item);
       }
-      player.replaceChildren(title,summary,stats,timelineTitle,timeline);
+      summary.className = 'player-status' + (banned ? ' player-banned' : '');
+      player.replaceChildren(title,emailRow,summary,stats,timelineTitle,timeline);
+      if (matchMedia('(max-width: 700px)').matches) player.focus();
       if (uid === entry.id) return;
       const form = document.createElement('form');
       const reason = document.createElement('input');
@@ -391,7 +444,7 @@ export function connectProfile(onOwnerAccess) {
         if (version !== generation || selectedUid !== entry.id || !reason.value.trim()) return;
         const days = Number(duration.value);
         const until = action === 'ban' && days ? Timestamp.fromMillis(Date.now()+days*86400000) : null;
-        const targetName = entry.get('displayName') + ' (' + entry.get('email') + ')';
+        const targetName = entry.get('displayName') + ' (' + entry.get('email') + ') · ' + (banned ? 'Banned' : 'Active');
         const explanation = action === 'reset' ? 'Permanently erase saved scores, journal, milestones and activity. The player must sign in again.' :
           action === 'unban' ? 'Restore access to this player’s existing game progress.' :
           'Sign this player out and block account access ' + (until ? 'until ' + until.toDate().toLocaleString() : 'until you unban them') + '. Their progress is retained.';
@@ -433,13 +486,12 @@ export function connectProfile(onOwnerAccess) {
   }
 
   function renderDirectory() {
-    const needle = element('owner-search').value.trim().toLowerCase();
-    const filter = element('owner-filter').value;
-    list.replaceChildren(...directoryEntries.filter(({entry,banned}) => {
-      const {email,displayName} = entry.data();
-      return (filter === 'all' || banned === (filter === 'banned')) &&
-        (displayName + ' ' + email).toLowerCase().includes(needle);
-    }).map(({entry,banned}) => {
+    if (selectedUid && !directoryEntries.some(({entry}) => entry.id === selectedUid)) {
+      selectedUid = undefined;
+      player.hidden = true;
+      player.replaceChildren();
+    }
+    list.replaceChildren(...directoryEntries.map(({entry,banned}) => {
       const item = document.createElement('li');
       const {email,displayName,lastSeen} = entry.data();
       const open = document.createElement('button');
@@ -450,40 +502,71 @@ export function connectProfile(onOwnerAccess) {
     }));
     if (!list.children.length) {
       const empty = document.createElement('li');
-      empty.textContent = 'No matching players on this page.';
+      empty.textContent = 'No matching players.';
       list.append(empty);
     }
   }
-  element('owner-search').addEventListener('input',renderDirectory);
-  element('owner-filter').addEventListener('change',renderDirectory);
 
   async function readDirectory(cursor) {
     const uid = activeUid;
     const version = generation;
     if (owner.hidden || !uid || uid !== auth.currentUser?.uid) return;
+    const request = ++directoryRequest;
+    const valid = () => request === directoryRequest && version === generation;
+    const needle = element('owner-search').value.trim().toLowerCase();
+    const filter = element('owner-filter').value;
     load.disabled = next.disabled = true;
-    ownerStatus.textContent = 'Loading registered players…';
+    ownerStatus.textContent = 'Searching registered players…';
     try {
-      await grantRead(uid,'view_registered_players');
-      if (version !== generation) return;
-      const constraints = cursor ? [startAfter(cursor),limit(25)] : [limit(25)];
-      const snapshot = await getDocs(query(collection(db,'privateProfiles'),...constraints));
-      if (version !== generation) return;
-      page = snapshot.docs.at(-1);
-      directoryEntries = await Promise.all(snapshot.docs.map(async entry => {
-        const data = (await getDocFromServer(doc(db,'accountStatus',entry.id))).data();
-        return {entry,banned:data?.banned === true && (!data.until || data.until.toMillis() > Date.now())};
-      }));
-      if (version !== generation) return;
+      let grantUntil = 0, hasMore = true;
+      const entries = [];
+      while (valid() && hasMore && entries.length < 25) {
+        if (Date.now() >= grantUntil) {
+          await grantRead(uid,'view_registered_players');
+          grantUntil = Date.now() + 20000;
+        }
+        const constraints = cursor ? [startAfter(cursor),limit(25)] : [limit(25)];
+        const snapshot = await getDocs(query(collection(db,'privateProfiles'),...constraints));
+        if (!valid()) return;
+        const matching = snapshot.docs.filter(entry =>
+          (entry.get('displayName') + ' ' + entry.get('email')).toLowerCase().includes(needle));
+        const statuses = await Promise.all(matching.map(async entry => {
+          const data = (await getDocFromServer(doc(db,'accountStatus',entry.id))).data();
+          return {entry,banned:data?.banned === true && (!data.until || data.until.toMillis() > Date.now())};
+        }));
+        for (const result of statuses.filter(row => filter === 'all' || row.banned === (filter === 'banned'))) entries.push(result);
+        hasMore = entries.length > 25 || snapshot.size === 25;
+        cursor = entries.length > 25 ? entries[24].entry : snapshot.docs.at(-1);
+      }
+      if (!valid()) return;
+      page = cursor;
+      directoryEntries = entries.slice(0,25);
       renderDirectory();
-      next.hidden = snapshot.size < 25;
-      ownerStatus.textContent = snapshot.empty ? 'No players on this page.' : '';
+      next.hidden = !hasMore || !page;
+      ownerStatus.textContent = '';
     } catch {
-      if (version === generation) ownerStatus.textContent = 'Player directory is unavailable.';
+      if (valid()) ownerStatus.textContent = 'Player directory is unavailable.';
     } finally {
-      load.disabled = next.disabled = false;
+      if (valid()) load.disabled = next.disabled = false;
     }
   }
-  load.addEventListener('click',() => readDirectory());
+  let searchDelay;
+  function changeDirectoryFilter() {
+    directoryRequest++;
+    directoryEntries = [];
+    selectedUid = undefined;
+    player.hidden = true;
+    player.replaceChildren();
+    list.replaceChildren();
+    next.hidden = true;
+    ownerStatus.textContent = 'Searching registered players…';
+    clearTimeout(searchDelay);
+    searchDelay = setTimeout(() => readDirectory(),220);
+  }
+  element('owner-search').addEventListener('input',changeDirectoryFilter);
+  element('owner-filter').addEventListener('change',changeDirectoryFilter);
+  load.addEventListener('click',() => {showOwnerView('players'); void readDirectory();});
+  owner.addEventListener('click',() => { if (owner.hidden) return; showOwnerView('players'); void readDirectory(); });
   next.addEventListener('click',() => readDirectory(page));
+
 }

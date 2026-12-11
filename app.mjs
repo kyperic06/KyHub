@@ -1,5 +1,5 @@
-import {modes} from './arcade.mjs?v=10';
-import {directions, shuffle, slide, spawn, snakeStep, deal, seededRandom, suits, solitaireMove, drawCard} from './games.mjs?v=10';
+import {modes,dailySolitaire,gameNames} from './arcade.mjs?v=11';
+import {directions, shuffle, slide, spawn, snakeStep, deal, seededRandom, suits, solitaireMove, drawCard} from './games.mjs?v=11';
 
 const byId = id => document.getElementById(id);
 const board = byId('board');
@@ -26,44 +26,47 @@ const explanations = {
   memory:'Flip two cards. Matches stay visible. Find every pair. In Two players mode, pass the device after a miss. A match earns a point and another turn.',
 };
 
-const feedbackButton = byId('feedback');
-let feedbackEnabled = false;
-try { feedbackEnabled = localStorage.getItem('kyhub-feedback') === 'on'; } catch { /* private browsing */ }
+const preferences = {sound:false,haptics:false,largeCards:false,highContrast:false};
+try {
+  if (localStorage.getItem('kyhub-feedback') === 'on') preferences.sound = preferences.haptics = true;
+  Object.assign(preferences,JSON.parse(localStorage.getItem('kyhub-preferences')) ?? {});
+} catch { /* storage unavailable */ }
 let audio;
-function applyFeedbackPreference() {
-  feedbackButton.setAttribute('aria-pressed', String(feedbackEnabled));
-}
-function playFeedback(pitch) {
-  if (!feedbackEnabled) return;
-  navigator.vibrate?.(22);
-  if (!audio || audio.state !== 'running') return;
-  const tone = audio.createOscillator();
-  const amplitude = audio.createGain();
-  const now = audio.currentTime;
-  tone.type = 'sine';
-  tone.frequency.setValueAtTime(pitch, now);
-  amplitude.gain.setValueAtTime(.07, now);
-  amplitude.gain.exponentialRampToValueAtTime(.001, now+.12);
-  tone.connect(amplitude).connect(audio.destination);
-  tone.start(now);
-  tone.stop(now+.12);
-}
 function unlockAudio() {
-  if (!feedbackEnabled) return;
+  if (!preferences.sound) return;
   const AudioContext = window.AudioContext ?? window.webkitAudioContext;
   if (!AudioContext) return;
   audio ??= new AudioContext();
   audio.resume().catch(() => {});
 }
-feedbackButton.addEventListener('click', () => {
-  feedbackEnabled = !feedbackEnabled;
-  applyFeedbackPreference();
-  try { localStorage.setItem('kyhub-feedback',feedbackEnabled ? 'on' : 'off'); } catch { /* storage unavailable */ }
-  unlockAudio();
-  playFeedback(550);
-});
-applyFeedbackPreference();
-
+function playFeedback(pitch) {
+  if (preferences.haptics) navigator.vibrate?.(22);
+  if (!preferences.sound || !audio || audio.state !== 'running') return;
+  const tone = audio.createOscillator(), amplitude = audio.createGain();
+  const now = audio.currentTime;
+  tone.type = 'sine';
+  tone.frequency.setValueAtTime(pitch,now);
+  amplitude.gain.setValueAtTime(.07,now);
+  amplitude.gain.exponentialRampToValueAtTime(.001,now+.12);
+  tone.connect(amplitude).connect(audio.destination);
+  tone.start(now);
+  tone.stop(now+.12);
+}
+for (const [id,key,attribute] of [
+  ['sound-setting','sound'],['haptics-setting','haptics'],['large-cards','largeCards','large-cards'],
+  ['high-contrast','highContrast','high-contrast'],
+]) {
+  const input = byId(id);
+  input.checked = Boolean(preferences[key]);
+  if (attribute) document.documentElement.classList.toggle(attribute,input.checked);
+  input.addEventListener('change',() => {
+    preferences[key] = input.checked;
+    if (attribute) document.documentElement.classList.toggle(attribute,input.checked);
+    try {localStorage.setItem('kyhub-preferences',JSON.stringify(preferences));} catch { /* storage unavailable */ }
+    unlockAudio();
+    if (key === 'sound' || key === 'haptics') playFeedback(550);
+  });
+}
 
 function button(label, action, classes = '') {
   const element = document.createElement('button');
@@ -117,6 +120,7 @@ function keepOutbox(uid,rows) {
     if (rows.length) localStorage.setItem('kyhub-outbox:' + uid,JSON.stringify(rows));
     else localStorage.removeItem('kyhub-outbox:' + uid);
   } catch { /* in-memory retry remains available */ }
+  if (accountUid === uid) renderContinue();
 }
 
 function queueSave(item, uid, immediate = false) {
@@ -165,9 +169,27 @@ async function flushSaves() {
 
 function resumable(key) { return key === 'tiles' || key === 'cards'; }
 
+function findDraft(key) {
+  if (!accountUid) return null;
+  const queued = outbox(accountUid).filter(item => item.draft?.game === key).at(-1)?.draft;
+  const remote = accountRecords?.drafts?.[key];
+  const draft = queued && queued.updatedAt >= (remote?.updatedAt ?? 0) ? queued : remote;
+  return draft?.state && draft.updatedAt > resetAt ? draft : null;
+}
+function renderContinue() {
+  const draft = ['cards','tiles'].map(findDraft).filter(Boolean).sort((a,b) => b.updatedAt-a.updatedAt)[0];
+  byId('continue-panel').hidden = !draft;
+  if (!draft) return;
+  const local = outbox(accountUid).some(item => item.draft?.id === draft.id && item.draft.updatedAt >= draft.updatedAt);
+  byId('continue-title').textContent = 'Continue ' + gameNames[draft.game];
+  byId('continue-detail').textContent = (draft.game === 'cards' ? draft.state.moves + ' moves' : 'Score ' + draft.score) +
+    ' · ' + (local ? 'Sync pending' : 'Saved ' + new Date(draft.updatedAt).toLocaleString());
+  byId('continue-game').onclick = () => start(draft.game,'standard',draft.seed,draft);
+}
 function checkpoint() {
-  if (!round?.played || ended || !resumable(game) || round.uid !== accountUid || !accountUid) return;
-  const snapshot = game === 'tiles' ? {board:state.board.slice(),reached:Boolean(state.reached)} : cardSnapshot();
+  if (!round?.played || ended || round.mode !== 'standard' || !resumable(game) || round.uid !== accountUid || !accountUid) return;
+  const snapshot = game === 'tiles' ? {board:state.board.slice(),reached:Boolean(state.reached)} :
+    {...cardSnapshot(),history:structuredClone(state.history.slice(-5))};
   queueSave({draft:{game,id:round.id,score,seed:round.seed,state:snapshot,updatedAt:Date.now(),
     elapsed:Math.round((performance.now() - round.startedAt)/1000)}},round.uid);
 }
@@ -179,10 +201,8 @@ function openGame(key) {
     return;
   }
   if (!resumable(key)) { start(key); return; }
-  const local = outbox(accountUid).filter(item => item.draft?.game === key).at(-1)?.draft;
-  const remote = accountRecords?.drafts?.[key];
-  const draft = local && local.updatedAt >= (remote?.updatedAt ?? 0) ? local : remote;
-  if (!draft?.state || draft.updatedAt <= resetAt) { start(key); return; }
+  const draft = findDraft(key);
+  if (!draft) { start(key); return; }
   const dialog = byId('resume-dialog');
   const uid = accountUid;
   dialog.returnValue = 'cancel';
@@ -208,6 +228,7 @@ function recordRound(finished) {
   const run = { id:completed.id, game, mode:completed.mode, score:versus ? state.playerScores[0] : score,
     won, finished, at:Date.now(), elapsed };
   if (game === 'cards') run.moves = state.moves;
+  if (completed.dailyDay) run.dailyDay = completed.dailyDay;
   if (versus) run.opponent = state.playerScores[1];
   const detail = versus ? 'Player 1 ' + run.score + ' · Player 2 ' + run.opponent
     : run.score + (game === 'memory' ? ' turns' : game === 'cards' ? ' foundation cards' : ' points');
@@ -218,7 +239,7 @@ function recordRound(finished) {
   }
   if (!completed.uid || completed.uid !== accountUid || !cloud) return;
   if (finished) byId('recap-save').textContent = 'Saving round…';
-  const draft = resumable(game) ? {game,clearId:completed.id,updatedAt:Date.now()} : null;
+  const draft = completed.mode === 'standard' && resumable(game) ? {game,clearId:completed.id,updatedAt:Date.now()} : null;
   queueSave({run,...(draft ? {draft} : {})},completed.uid,true);
 }
 
@@ -250,8 +271,9 @@ function snakeFrame() {
   if (!ended) timer = setTimeout(snakeFrame, snakeDelay());
 }
 function snakeDelay() {
-  const base = {relaxed:235,expert:108,standard:160,obstacles:170,timed:150}[round.mode];
-  return Math.max(round.mode === 'relaxed' ? 128 : 62,base - score * 4);
+  if (round.mode === 'standard') return Math.max(130,225 - score * 2.5);
+  const base = {relaxed:265,expert:108,obstacles:170,timed:150}[round.mode];
+  return Math.max(round.mode === 'relaxed' ? 165 : 62,base - score * 4);
 }
 
 function countdown() {
@@ -533,7 +555,7 @@ function render() {
     });
   }
 }
-function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32Array(1))[0], draft = null) {
+function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32Array(1))[0], draft = null, dailyDay = null) {
   if (!accountUid) return;
   if (!byId('play').hidden) recordRound(false);
   unlockAudio();
@@ -541,18 +563,19 @@ function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32A
   clearTimeout(timer);
   timer = undefined;
   game = key;
-  round = {uid:accountUid,id:draft?.id ?? crypto.randomUUID(),mode,seed,played:Boolean(draft),recorded:false,
+  round = {uid:accountUid,id:draft?.id ?? crypto.randomUUID(),mode,seed,dailyDay,played:Boolean(draft),recorded:false,
     startedAt:performance.now() - (draft?.elapsed ?? 0)*1000};
   byId('recap').hidden = true;
   byId('replay').hidden = key !== 'cards';
-  modeSelect.replaceChildren(...Object.entries(modes[key]).map(([id,label]) => new Option(label,id,id === mode,id === mode)));
+  const modeChoices = key === 'cards' ? { [mode]:modes.cards[mode] } : modes[key];
+  modeSelect.replaceChildren(...Object.entries(modeChoices).map(([id,label]) => new Option(label,id,id === mode,id === mode)));
   byId('mode-label').hidden = modeSelect.options.length < 2;
   ended = false;
   moveDirection = ['snake','tiles'].includes(key) ? directional : null;
   board.className = 'board-' + key;
   board.classList.toggle('swipe',Boolean(moveDirection));
   showScreen('play');
-  byId('game-title').textContent = games[key].title;
+  byId('game-title').textContent = mode === 'daily' ? 'Daily Solitaire' : games[key].title;
   byId('help').textContent = explanations[key];
   status.textContent = '';
   controls.replaceChildren();
@@ -579,7 +602,7 @@ function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32A
   }
   if (key === 'tiles') state = draft?.state ?? {board:spawn(spawn(Array(16).fill(0)))};
   if (key === 'cards') {
-    state = {...(draft?.state ?? {...deal(seededRandom(seed)),moves:0}),history:[]};
+    state = {...(draft?.state ?? {...deal(seededRandom(seed)),moves:0}),history:structuredClone(draft?.state?.history ?? [])};
     controls.append(button('Hint',hintCard),button('Undo',undoCard));
   }
   if (key === 'memory') {
@@ -609,13 +632,13 @@ byId('show-help').addEventListener('click', () => {
   byId('how-to').showModal();
 });
 modeSelect.addEventListener('change',() => start(game,modeSelect.value));
-byId('restart').addEventListener('click', () => start(game,round.mode));
+byId('restart').addEventListener('click', () => round.mode === 'daily' ? start(game,'daily',round.seed,null,round.dailyDay) : start(game,round.mode));
 function showScreen(screen) {
-  for (const id of ['lobby','profile','owner-panel','play']) byId(id).hidden = id !== screen;
+  for (const id of ['lobby','profile','results','owner-panel','play']) byId(id).hidden = id !== screen;
 }
 function leavePlay() {
   if (byId('play').hidden) return;
-  if (resumable(game) && round.uid && round.uid === accountUid) checkpoint();
+  if (round.mode === 'standard' && resumable(game) && round.uid && round.uid === accountUid) checkpoint();
   else recordRound(false);
   clearTimeout(timer);
   timer = undefined;
@@ -629,15 +652,26 @@ function navigate(screen) {
 }
 byId('back').addEventListener('click',() => navigate('lobby'));
 for (const link of document.querySelectorAll('.home-nav')) link.addEventListener('click',() => navigate('lobby'));
+byId('daily-game').addEventListener('click',() => {
+  if (!accountUid) return;
+  const {day,seed} = dailySolitaire();
+  start('cards','daily',seed,null,day);
+});
+byId('results-nav').addEventListener('click',() => { if (accountUid) navigate('results'); });
+byId('game-settings').addEventListener('click',() => { if (accountUid) navigate('profile'); });
+for (const tab of document.querySelectorAll('[data-results]')) tab.addEventListener('click',() => {
+  for (const item of document.querySelectorAll('[data-results]')) item.setAttribute('aria-pressed',String(tab === item));
+  for (const view of ['summary','journal','activity']) byId('results-' + view).hidden = tab.dataset.results !== view;
+});
 byId('profile-nav').addEventListener('click',() => { if (accountUid) navigate('profile'); });
 byId('owner-nav').addEventListener('click',() => { if (ownerAllowed) navigate('owner-panel'); });
-byId('replay').addEventListener('click',() => start('cards','standard',round.seed));
+byId('replay').addEventListener('click',() => start('cards',round.mode,round.seed,null,round.dailyDay));
 byId('retry-save').addEventListener('click',flushSaves);
 byId('retry-progress').addEventListener('click',flushSaves);
 window.addEventListener('online',flushSaves);
 window.addEventListener('pagehide',() => {
   if (byId('play').hidden) return;
-  if (resumable(game)) checkpoint();
+  if (resumable(game) && round.mode === 'standard') checkpoint();
   else recordRound(false);
 });
 document.addEventListener('keydown', event => {
@@ -663,7 +697,7 @@ board.addEventListener('pointerup', event => {
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed',error));
 
-import('./cloud.mjs?v=10').then(module => {
+import('./cloud.mjs?v=11').then(module => {
   cloud = module;
   const account = byId('account');
   account.hidden = false;
@@ -673,9 +707,12 @@ import('./cloud.mjs?v=10').then(module => {
     accountUid = uid;
     resetAt = lastReset;
     byId('profile-nav').hidden = !uid;
+    byId('results-nav').hidden = !uid;
+    byId('daily-game').hidden = !uid;
+    renderContinue();
     byId('retry-progress').hidden = !uid || !outbox(uid).length;
     for (const tile of document.querySelectorAll('.game')) tile.setAttribute('aria-disabled',String(!uid));
-    if (!uid && (!byId('profile').hidden || !byId('play').hidden)) navigate('lobby');
+    if (!uid && (!byId('results').hidden || !byId('profile').hidden || !byId('play').hidden)) navigate('lobby');
     if (uid && changed) void flushSaves();
     if (game !== undefined && !byId('play').hidden) updateScore(score,false);
   });

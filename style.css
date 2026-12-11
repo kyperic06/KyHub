@@ -144,3 +144,49 @@ header nav button{padding-inline:.62rem}
 @media(max-width:400px){header{align-items:flex-start}.cards .card-index-bottom{display:none}}
 #ban-notice{border-color:#ff9aaf;background:#402036;color:#fff3f7}
 #ban-notice h2{color:#ffc2cf}
+
+/* The home screen shows games and the latest resumable board. */
+header nav{gap:.3rem;align-items:center}
+header nav button{font-size:.82rem;min-height:37px;padding:.33rem .59rem}
+.hero.compact-hero{min-height:0;display:flex;align-items:center;justify-content:space-between;gap:.7rem;padding:clamp(.8rem,3vw,1.45rem) clamp(.9rem,4vw,1.8rem);border-radius:1rem}
+.compact-hero h1{font-size:clamp(2.15rem,8vw,3.6rem);margin:0 0 .28rem}
+.compact-hero p{margin:0;font-size:.85rem}
+#daily-game{flex:none;background:#38245d;font-size:.83rem}
+.resume-card{margin-block:.7rem;display:flex;justify-content:space-between;gap:.5rem;align-items:center;padding:.55rem .8rem;border:1px solid #aa91dc65;background:#281b47;border-radius:.75rem}
+.resume-card h2{font-size:1rem;margin:0}
+.resume-card p{color:#dad0eb;font-size:.76rem;margin:.12rem 0 0}
+.resume-card button{min-height:38px;background:#5a3e91}
+.game-heading{font-size:1.13rem;margin:.8rem 0 .5rem}
+#lobby #games .game-art{height:clamp(56px,16vw,105px)}
+#lobby #games .game small{font-size:.76rem}
+#account-status{font-size:.83rem;margin:.65rem 0}
+.results-nav,.screen-heading,.journal-filters,.journal-pages{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+.screen-heading h2{margin:0}
+.results-nav{margin:.65rem 0}
+.results-nav button[aria-pressed=true]{background:#6244a2;border-color:#d4c0ff}
+.journal-filters select{max-width:13rem}
+.access-settings label{display:block;padding:.35rem 0}
+.owner-directory{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:.8rem}
+.owner-list,.owner-detail,#owner-history-view{background:#180f2c;border:1px solid #b998e952;border-radius:.75rem;padding:.75rem;min-width:0}
+.owner-list h3,.owner-detail h3,#owner-history-view h3{margin:0}
+#owner-accounts{max-height:20rem;overflow:auto;padding:0;list-style:none;display:grid;gap:.32rem}
+#owner-accounts button{width:100%;text-align:left;overflow-wrap:anywhere}
+.owner-detail>p{overflow-wrap:anywhere;margin:.25rem 0}
+.owner-detail .player-status{display:inline-block;background:#295b50;padding:.2rem .55rem;border-radius:1rem;font-size:.85rem}
+.owner-detail .player-banned{background:#713649}
+.large-cards .cards .card-index{font-size:clamp(.79rem,3.4vw,1.25rem)}
+.high-contrast .board-cards .face{background:#fff;color:#111}
+.high-contrast .board-cards .face.red{color:#8e0030}
+.high-contrast .snake .body{background:#66ffbd}
+.high-contrast .snake .head{background:#fff}
+.high-contrast .memory .revealed,.high-contrast .tile-grid .number{color:#10071d;outline:2px solid #fff}
+@media(max-width:700px){
+  .owner-directory{grid-template-columns:1fr}
+  #owner-accounts{max-height:12rem}
+  .owner-detail{scroll-margin-top:1rem}
+}
+@media(max-width:390px){
+  header,main{padding:.65rem}
+  header nav button{min-height:34px;font-size:.75rem;padding-inline:.4rem}
+  #daily-game{font-size:.74rem;padding-inline:.45rem}
+}

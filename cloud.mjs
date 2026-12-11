@@ -1,6 +1,6 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import {collection, doc, getDoc, getDocs, getFirestore, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import {collection, doc, getDocFromServer, getDoc, getDocs, getFirestore, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, Timestamp, writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 
 const app = initializeApp({
   apiKey: 'AIzaSyB5VV5H609AKuO6SnORj3KBiQxOg5nsKGo',
@@ -14,6 +14,8 @@ const db = getFirestore(app);
 export function connectAccount(button, label, onProgress) {
   let stop = () => {};
   let generation = 0;
+  let stopStatus = () => {};
+  let signedOutMessage;
   button.addEventListener('click', async () => {
     button.disabled = true;
     try {
@@ -25,14 +27,27 @@ export function connectAccount(button, label, onProgress) {
       button.disabled = false;
     }
   });
-  onAuthStateChanged(auth, user => {
+  onAuthStateChanged(auth, async user => {
     const version = ++generation;
     stop();
+    stopStatus();
     button.disabled = false;
     button.textContent = user ? 'Sign out' : 'Sign in with Google';
-    label.textContent = user ? 'Connecting to cloud saves…' : 'Sign in with Google to save progress. Guest rounds are unsaved.';
+    label.textContent = user ? 'Connecting to cloud saves…' : signedOutMessage ?? 'Sign in with Google to save progress. Guest rounds are unsaved.';
+    if (!user) signedOutMessage = undefined;
     onProgress(user ? {} : null,user?.uid ?? null);
     if (!user) return;
+    const session = await user.getIdTokenResult().catch(() => null);
+    if (version !== generation || !session) return;
+    const signedInAt = Date.parse(session.authTime);
+    stopStatus = onSnapshot(doc(db,'accountStatus',user.uid), snapshot => {
+      if (version !== generation) return;
+      const data = snapshot.data();
+      if (data?.banned || (data?.resetAt && data.resetAt.toMillis() >= signedInAt)) {
+        signedOutMessage = data.banned ? 'This account is banned from KyHub.' : 'Your progress was reset. Sign in to start again.';
+        signOut(auth).catch(() => {});
+      }
+    }, () => {});
     stop = onSnapshot(doc(db,'progress',user.uid),snapshot => {
       if (version !== generation) return;
       label.textContent = snapshot.metadata.fromCache ? 'Cloud saves unavailable offline' : 'Cloud saves connected';
@@ -75,6 +90,8 @@ export function connectProfile() {
   const profileName = element('profile-name');
   const list = element('owner-accounts');
   const next = element('owner-next');
+  const player = element('owner-player');
+  let selectedUid;
   const load = element('owner-load');
   const gameNames = {snake:'Snake X',tiles:'2048',cards:'Solitaire',memory:'Memory Match'};
   let activeUid, page, unsubscribe = () => {};
@@ -90,6 +107,9 @@ export function connectProfile() {
     owner.hidden = true;
     next.hidden = true;
     page = undefined;
+    selectedUid = undefined;
+    player.hidden = true;
+    player.replaceChildren();
     profileStatus.textContent = '';
     ownerStatus.textContent = '';
     list.replaceChildren();
@@ -143,6 +163,84 @@ export function connectProfile() {
     }
   });
 
+  async function grantRead(uid, action) {
+    const grant = doc(collection(db,'ownerAudit'));
+    const batch = writeBatch(db);
+    batch.set(grant,{uid,action,at:serverTimestamp()});
+    batch.set(doc(db,'ownerAccess',uid),{auditId:grant.id,at:serverTimestamp()});
+    await batch.commit();
+  }
+
+  async function showPlayer(entry) {
+    const uid = activeUid;
+    const version = generation;
+    selectedUid = entry.id;
+    player.hidden = false;
+    player.textContent = 'Loading player…';
+    try {
+      await grantRead(uid,'view_player_stats');
+      const [progress,moderation] = await Promise.all([
+        getDocFromServer(doc(db,'progress',entry.id)),
+        getDocFromServer(doc(db,'accountStatus',entry.id)),
+      ]);
+      if (version !== generation || selectedUid !== entry.id) return;
+      const title = document.createElement('h3');
+      title.textContent = entry.get('displayName');
+      const stats = document.createElement('ul');
+      for (const [game,score] of Object.entries(progress.get('best') ?? {})) {
+        const row = document.createElement('li');
+        row.textContent = gameNames[game] + ' · ' + score;
+        stats.append(row);
+      }
+      const summary = document.createElement('p');
+      summary.textContent = (moderation.get('banned') ? 'Banned' : 'Active') + (stats.children.length ? '' : ' · No saved scores');
+      player.replaceChildren(title,summary,stats);
+      if (uid === entry.id) return;
+      const form = document.createElement('form');
+      const reason = document.createElement('input');
+      reason.required = true;
+      reason.maxLength = 300;
+      reason.placeholder = 'Reason for this action';
+      reason.setAttribute('aria-label','Reason for moderation action');
+      form.append(reason);
+      const banned = moderation.get('banned') === true;
+      for (const [action,label] of [[banned ? 'unban' : 'ban',banned ? 'Unban player' : 'Ban player'],['reset','Reset game progress']]) {
+        const button = document.createElement('button');
+        button.value = action;
+        button.textContent = label;
+        form.append(button);
+      }
+      form.addEventListener('submit',async event => {
+        event.preventDefault();
+        const action = event.submitter.value;
+        if (version !== generation || selectedUid !== entry.id || !reason.value.trim()) return;
+        if (action === 'reset' && !window.confirm('Permanently erase this player’s saved game progress?')) return;
+        const buttons = form.querySelectorAll('button');
+        buttons.forEach(button => { button.disabled = true; });
+        try {
+          const audit = doc(collection(db,'ownerAudit'));
+          const batch = writeBatch(db);
+          batch.set(audit,{uid,action,target:entry.id,reason:reason.value.trim(),at:serverTimestamp()});
+          batch.set(doc(db,'accountStatus',entry.id),{
+            banned:action === 'reset' ? banned : action === 'ban',
+            resetAt:action === 'reset' ? serverTimestamp() : moderation.get('resetAt') ?? Timestamp.fromMillis(0),
+            auditId:audit.id,
+          });
+          if (action === 'reset') batch.delete(doc(db,'progress',entry.id));
+          await batch.commit();
+          if (version === generation && selectedUid === entry.id) await showPlayer(entry);
+        } catch {
+          if (version === generation && selectedUid === entry.id) summary.textContent = 'The account action failed.';
+        } finally {
+          buttons.forEach(button => { button.disabled = false; });
+        }
+      });
+      player.append(form);
+    } catch {
+      if (version === generation && selectedUid === entry.id) player.textContent = 'Player details are unavailable.';
+    }
+  }
+
   async function readDirectory(cursor) {
     const uid = activeUid;
     const version = generation;
@@ -150,11 +248,7 @@ export function connectProfile() {
     load.disabled = next.disabled = true;
     ownerStatus.textContent = 'Loading registered players…';
     try {
-      const grant = doc(collection(db,'ownerAudit'));
-      const batch = writeBatch(db);
-      batch.set(grant,{uid,action:'view_registered_players',at:serverTimestamp()});
-      batch.set(doc(db,'ownerAccess',uid),{auditId:grant.id,at:serverTimestamp()});
-      await batch.commit();
+      await grantRead(uid,'view_registered_players');
       if (version !== generation) return;
       const constraints = cursor ? [startAfter(cursor),limit(25)] : [limit(25)];
       const snapshot = await getDocs(query(collection(db,'privateProfiles'),...constraints));
@@ -164,7 +258,10 @@ export function connectProfile() {
         const item = document.createElement('li');
         const {email,displayName,lastSeen} = entry.data();
         const last = lastSeen?.toDate().toLocaleString();
-        item.textContent = [displayName,email,last && 'Last seen ' + last].filter(Boolean).join(' · ');
+        const open = document.createElement('button');
+        open.textContent = [displayName,email,last && 'Last seen ' + last].filter(Boolean).join(' · ');
+        open.addEventListener('click',() => showPlayer(entry));
+        item.append(open);
         return item;
       }));
       next.hidden = snapshot.size < 25;

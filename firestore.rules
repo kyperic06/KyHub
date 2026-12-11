@@ -6,6 +6,10 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'google.com'
         && request.auth.token.email_verified == true;
     }
+    function activePlayer(uid) {
+      return googleUser(uid) && (!exists(/databases/$(database)/documents/accountStatus/$(uid)) ||
+        get(/databases/$(database)/documents/accountStatus/$(uid)).data.banned == false);
+    }
     function inRange(best, key, low, high) {
       return !(key in best) || (best[key] is int && best[key] >= low && best[key] <= high);
     }
@@ -32,7 +36,7 @@ service cloud.firestore {
     match /privateProfiles/{uid} {
       allow get: if googleUser(uid);
       allow list: if request.query.limit <= 25 && owner() && recentAudit();
-      allow create, update: if googleUser(uid) &&
+      allow create, update: if activePlayer(uid) &&
         request.resource.data.keys().hasOnly(['email','displayName','lastSeen']) &&
         request.resource.data.email == request.auth.token.email &&
         request.resource.data.displayName is string &&
@@ -41,9 +45,13 @@ service cloud.firestore {
         request.resource.data.lastSeen == request.time;
     }
     match /ownerAudit/{auditId} {
-      allow create: if owner() && request.resource.data.keys().hasOnly(['uid','action','at']) &&
-        request.resource.data.uid == request.auth.uid &&
-        request.resource.data.action == 'view_registered_players' &&
+      allow create: if owner() && request.resource.data.uid == request.auth.uid &&
+        ((request.resource.data.keys().hasOnly(['uid','action','at']) &&
+          request.resource.data.action in ['view_registered_players','view_player_stats']) ||
+         (request.resource.data.keys().hasOnly(['uid','action','at','target','reason']) &&
+          request.resource.data.action in ['ban','unban','reset'] &&
+          request.resource.data.target is string && request.resource.data.reason is string &&
+          request.resource.data.reason.size() > 0 && request.resource.data.reason.size() <= 300)) &&
         request.resource.data.at == request.time;
     }
     match /ownerAccess/{uid} {
@@ -56,9 +64,30 @@ service cloud.firestore {
         auditAt(request.resource.data.auditId) == request.time &&
         request.resource.data.at == request.time;
     }
+    match /accountStatus/{uid} {
+      function audit() {
+        return getAfter(/databases/$(database)/documents/ownerAudit/$(request.resource.data.auditId)).data;
+      }
+      allow get: if googleUser(uid) || (owner() && recentAudit());
+      allow create, update: if owner() && request.auth.uid != uid &&
+        request.resource.data.keys().hasOnly(['banned','resetAt','auditId']) &&
+        request.resource.data.banned is bool && request.resource.data.resetAt is timestamp &&
+        audit().target == uid && audit().at == request.time &&
+        ((audit().action == 'ban' && request.resource.data.banned == true) ||
+         (audit().action == 'unban' && request.resource.data.banned == false) ||
+         (audit().action == 'reset' && request.resource.data.resetAt == request.time));
+    }
     match /progress/{uid} {
-      allow get: if googleUser(uid);
-      allow create, update: if googleUser(uid) && validProgress();
+      function resetAudit() {
+        let next = getAfter(/databases/$(database)/documents/accountStatus/$(uid)).data;
+        let audit = getAfter(/databases/$(database)/documents/ownerAudit/$(next.auditId)).data;
+        return next.resetAt == request.time && audit.action == 'reset' && audit.target == uid && audit.at == request.time;
+      }
+      allow get: if googleUser(uid) || (owner() && recentAudit());
+      allow create, update: if activePlayer(uid) && validProgress() &&
+        (!exists(/databases/$(database)/documents/accountStatus/$(uid)) ||
+         (request.auth.token.auth_time * 1000 > get(/databases/$(database)/documents/accountStatus/$(uid)).data.resetAt.toMillis()));
+      allow delete: if owner() && request.auth.uid != uid && resetAudit();
     }
     match /leaderboards/{game}/scores/{uid} {
       allow get: if game in ['snake','tiles','cards','memory'];

@@ -48,9 +48,10 @@ service cloud.firestore {
     }
     match /feedback/{id} {
       allow create: if request.auth != null && activePlayer(request.auth.uid) &&
-        request.resource.data.keys().hasOnly(['uid','game','text','status','at']) &&
+        request.resource.data.keys().hasOnly(['uid','game','mode','text','status','at']) &&
         request.resource.data.uid == request.auth.uid && request.resource.data.status == 'new' &&
         request.resource.data.game in ['','snake','tiles','cards','memory','words','blocks'] &&
+        (!('mode' in request.resource.data) || (request.resource.data.mode is string && request.resource.data.mode.size() <= 20)) &&
         request.resource.data.text is string && request.resource.data.text.size() >= 5 &&
         request.resource.data.text.size() <= 500 && request.resource.data.at == request.time;
       allow list: if owner() && recentAudit() && request.query.limit <= 25;

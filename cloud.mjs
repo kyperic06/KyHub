@@ -1,4 +1,4 @@
-import {addRun, gameNames, modes, milestones, recentDates, encodeDraft} from './arcade.mjs?v=14';
+import {addRun, gameNames, modes, milestones, recentDates, encodeDraft} from './arcade.mjs?v=15';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {addDoc, updateDoc, collection, doc, getDocFromServer, getDoc, getDocs, getFirestore, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, Timestamp, where, writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
@@ -416,7 +416,7 @@ export function connectProfile(onOwnerAccess) {
       list.replaceChildren(...result.docs.map(entry=>{
         const item=document.createElement('li');
         const text=document.createElement('p');
-        text.textContent=(gameNames[entry.get('game')]??'General')+' · '+entry.get('text');
+        text.textContent=(gameNames[entry.get('game')]??'General')+' · '+(modes[entry.get('game')]?.[entry.get('mode')]??'General')+' · '+entry.get('text');
         const select=document.createElement('select');
         select.setAttribute('aria-label','Report status');
         for(const [key,value] of [['new','New'],['review','In review'],['resolved','Resolved']])select.add(new Option(value,key));
@@ -708,6 +708,9 @@ export function connectExtras() {
   },()=>{announcement.hidden=true;});
   const game=element('feedback-game');
   for(const [id,label] of Object.entries(gameNames))game.add(new Option(label,id));
+  const mode=element('feedback-mode');
+  const refreshModes=()=>mode.replaceChildren(new Option('General',''),...Object.entries(modes[game.value]??{}).map(([id,label])=>new Option(label,id)));
+  game.addEventListener('change',refreshModes);
   const form=element('feedback-form');
   form.addEventListener('submit',async event=>{
     event.preventDefault();
@@ -718,8 +721,9 @@ export function connectExtras() {
     const submit=form.querySelector('button');
     submit.disabled=true;
     try {
-      await addDoc(collection(db,'feedback'),{uid,game:game.value,text,status:'new',at:serverTimestamp()});
+      await addDoc(collection(db,'feedback'),{uid,game:game.value,mode:mode.value,text,status:'new',at:serverTimestamp()});
       form.reset();
+      refreshModes();
       status.textContent='Report sent.';
     }catch{status.textContent='Could not send the report.';}
     finally{submit.disabled=false;}

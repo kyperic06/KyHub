@@ -7,7 +7,7 @@
 <title>KyHub Arcade</title>
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="stylesheet" href="./style.css?v=14">
+<link rel="stylesheet" href="./style.css?v=15">
 </head>
 <body>
 <header><a href="./" class="brand">◈ KyHub</a><nav aria-label="KyHub"><button id="results-nav" hidden>Stats &amp; results</button><button id="profile-nav" hidden>Profile</button><button id="owner-nav" hidden>Owner Centre</button><button id="account" hidden disabled>Sign in with Google</button></nav></header>
@@ -22,7 +22,7 @@
 <section id="profile" hidden class="account-panel" aria-labelledby="profile-title">
 <button class="home-nav">← Arcade</button><h2 id="profile-title">Your profile</h2><p id="profile-email"></p><form id="profile-form">
 <label for="profile-name">Display name</label> <input id="profile-name" maxlength="32" required> <button>Save profile</button></form>
-<p id="profile-status" role="status"></p><details><summary>What’s new</summary><p>Orbit Blocks, Word Orbit, daily challenges, and new game themes.</p></details><form id="feedback-form"><label>Report a problem <select id="feedback-game"><option value="">General</option></select></label><label>Details <textarea id="feedback-text" minlength="5" maxlength="500" required></textarea></label><button>Send report</button><p id="feedback-status" role="status"></p></form>
+<p id="profile-status" role="status"></p><details><summary>What’s new</summary><p>Orbit Blocks, Word Orbit, daily challenges, and new game themes.</p></details><form id="feedback-form"><label>Report a problem <select id="feedback-game"><option value="">General</option></select></label><label>Mode <select id="feedback-mode"><option value="">General</option></select></label><label>Details <textarea id="feedback-text" minlength="5" maxlength="500" required></textarea></label><button>Send report</button><p id="feedback-status" role="status"></p></form>
 <fieldset class="access-settings"><legend>Game settings</legend><label>Theme <select id="theme-setting"><option value="space">Space</option><option value="sea">Deep Sea</option><option value="felt">Classic</option></select></label><label>Memory symbols <select id="memory-setting"><option value="planets">Cosmic</option><option value="shapes">Shapes</option><option value="animals">Animals</option></select></label><label>Favourite <select id="favorite-setting"><option value="">None</option></select></label><label><input type="checkbox" id="reduced-setting"> Reduce motion</label><label><input type="checkbox" id="large-cards"> Larger card labels</label><label><input type="checkbox" id="high-contrast"> High-contrast boards</label><label><input type="checkbox" id="sound-setting"> Sound effects</label><label><input type="checkbox" id="haptics-setting"> Haptics (on supported devices)</label></fieldset>
 </section>
 <section id="results" hidden class="account-panel" aria-labelledby="results-title">
@@ -35,7 +35,7 @@
 <section id="owner-panel" hidden class="account-panel owner-panel" aria-labelledby="owner-title">
 <div class="screen-heading"><button class="home-nav">← Arcade</button><h2 id="owner-title">Owner Centre</h2></div>
 <nav class="results-nav" aria-label="Owner Centre views"><button id="owner-overview-button" aria-pressed="true">Overview</button><button id="owner-load" aria-pressed="false">Players</button><button id="owner-history-button" aria-pressed="false">Moderation history</button><button id="owner-feedback-button">Feedback</button><button id="owner-announcement-button">Announcements</button></nav>
-<section id="owner-overview" class="owner-list"><h3>Overview</h3><p id="owner-summary" role="status"></p><details><summary>Release and recovery</summary><p>Check the deployed GitHub commit, then test owner access, normal player access, saved rounds and resume. Review the recovery point before publishing changes.</p><a href="https://github.com/kyperic06/KyHub/commits/main">Release history</a></details></section><section id="owner-feedback" class="owner-list" hidden><h3>Feedback inbox</h3><ul id="owner-feedback-list"></ul><button id="feedback-next" hidden>Older reports</button></section><section id="owner-announcement" class="owner-list" hidden><h3>Announcement</h3><form id="announcement-form"><label>Message <textarea id="announcement-text" required maxlength="240"></textarea></label><label>Expires in <select id="announcement-duration"><option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option></select></label><p id="announcement-preview"></p><button>Publish announcement</button><p id="announcement-status" role="status"></p></form></section>
+<section id="owner-overview" class="owner-list"><h3>Overview</h3><p id="owner-summary" role="status"></p><details><summary>Release and recovery</summary><p>Arcade release 15. Before publishing, verify signed-out access, signed-in saves, resume, and owner-only permissions.</p><p><a href="https://github.com/kyperic06/KyHub/tree/bf24caafd4afc631cab98219afae11f875f6ae03">Pre-expansion recovery point</a></p><a href="https://github.com/kyperic06/KyHub/commits/main">Release history</a></details></section><section id="owner-feedback" class="owner-list" hidden><h3>Feedback inbox</h3><ul id="owner-feedback-list"></ul><button id="feedback-next" hidden>Older reports</button></section><section id="owner-announcement" class="owner-list" hidden><h3>Announcement</h3><form id="announcement-form"><label>Message <textarea id="announcement-text" required maxlength="240"></textarea></label><label>Expires in <select id="announcement-duration"><option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option></select></label><p id="announcement-preview"></p><button>Publish announcement</button><p id="announcement-status" role="status"></p></form></section>
 <div id="owner-directory" class="owner-directory">
 <section class="owner-list" aria-labelledby="owner-player-list-title"><h3 id="owner-player-list-title">Registered players</h3>
 <div class="owner-filters"><label>Search players <input id="owner-search" type="search" placeholder="Name or email"></label><label>Status <select id="owner-filter"><option value="all">All accounts</option><option value="active">Active</option><option value="banned">Banned</option></select></label></div>
@@ -53,6 +53,6 @@
 </section>
 <dialog id="resume-dialog" aria-labelledby="resume-title"><h2 id="resume-title">Resume your saved game?</h2><form method="dialog"><button value="cancel">Cancel</button> <button value="new">New game</button> <button value="resume">Resume</button></form></dialog>
 </main>
-<script type="module" src="./app.mjs?v=14"></script>
+<script type="module" src="./app.mjs?v=15"></script>
 </body>
 </html>

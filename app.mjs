@@ -1,6 +1,6 @@
-import {newBlocks,moveBlocks,blockCells,landing,gradeGuess,dailyWord,wordAnswers} from './puzzles.mjs?v=14';
-import {modes,dailySolitaire,gameNames,decodeDraft,addRun,milestones} from './arcade.mjs?v=14';
-import {directions, shuffle, slide, spawn, snakeStep, deal, seededRandom, suits, solitaireMove, drawCard} from './games.mjs?v=14';
+import {newBlocks,moveBlocks,blockCells,landing,gradeGuess,dailyWord,wordAnswers} from './puzzles.mjs?v=15';
+import {modes,dailySolitaire,rotatingChallenge,gameNames,decodeDraft,addRun,milestones} from './arcade.mjs?v=15';
+import {directions, shuffle, slide, spawn, snakeStep, deal, seededRandom, suits, solitaireMove, drawCard} from './games.mjs?v=15';
 
 const byId = id => document.getElementById(id);
 const board = byId('board');
@@ -16,7 +16,7 @@ const games = {
 };
 let game, state, timer, score, ended, moveDirection;
 let accountRecords = null, accountUid = null, cloud;
-let round, resetAt = 0, saving = false, saveTimer, ownerAllowed = false;
+let round, resetAt = 0, saving = false, saveTimer, ownerAllowed = false, retryDelay=2000;
 const pending = new Map();
 const modeSelect = byId('mode');
 const abbreviateTime = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
@@ -189,6 +189,7 @@ async function flushSaves() {
       }
     }
     if (uid === accountUid) {
+      retryDelay=2000;
       const blocked=outbox(uid).some(item=>item.blocked);
       byId('retry-save').hidden = !blocked;
       byId('retry-progress').hidden = !blocked;
@@ -201,6 +202,9 @@ async function flushSaves() {
       byId('retry-save').hidden = false;
       byId('retry-progress').hidden = false;
       if (!byId('recap').hidden) byId('recap-save').textContent = 'Save pending. Try again when connected.';
+      clearTimeout(saveTimer);
+      saveTimer=setTimeout(flushSaves,retryDelay);
+      retryDelay=Math.min(60000,retryDelay*2);
     }
   } finally {
     saving = false;
@@ -736,7 +740,7 @@ byId('daily-game').addEventListener('click',() => {
   start('cards','daily',seed,null,day);
 });
 byId('rotating-daily').addEventListener('click',() => {
-  const {day,seed}=dailySolitaire(); start(seed%2?'memory':'tiles','daily',seed,null,day);
+  const {day,seed,game}=rotatingChallenge(); start(game,'daily',seed,null,day);
 });
 byId('recap-again').addEventListener('click',()=>byId('restart').click());
 byId('recap-results').addEventListener('click',()=>navigate('results'));
@@ -809,7 +813,7 @@ board.addEventListener('pointerup', event => {
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed',error));
 
-import('./cloud.mjs?v=14').then(module => {
+import('./cloud.mjs?v=15').then(module => {
   cloud = module;
   const account = byId('account');
   account.hidden = false;
@@ -824,11 +828,11 @@ import('./cloud.mjs?v=14').then(module => {
     byId('results-nav').hidden = !uid;
     byId('daily-game').hidden = !uid;
     byId('rotating-daily').hidden = !uid;
-    const today = dailySolitaire();
+    const today = rotatingChallenge();
     const daily = progress?.journal?.filter(run=>run.dailyDay===today.day) ?? [];
     const badge = game => daily.some(run=>run.game===game&&run.finished&&run.won) ? ' · Cleared' : daily.some(run=>run.game===game) ? ' · Attempted' : ' · New';
     byId('daily-game').textContent = 'Daily Solitaire' + badge('cards');
-    byId('rotating-daily').textContent = (today.seed%2 ? 'Daily Memory' : 'Daily 2048') + badge(today.seed%2 ? 'memory' : 'tiles');
+    byId('rotating-daily').textContent = (today.game === 'memory' ? 'Daily Memory' : 'Daily 2048') + badge(today.game);
     renderContinue();
     byId('retry-progress').hidden = !uid || !outbox(uid).length;
     for (const tile of document.querySelectorAll('.game')) tile.setAttribute('aria-disabled',String(!uid));
@@ -902,7 +906,7 @@ function drawBlocks() {
 
 let dictionaryPromise;
 function loadDictionary() {
-  dictionaryPromise ??= fetch('./words.txt?v=14').then(response=>{
+  dictionaryPromise ??= fetch('./words.txt?v=15').then(response=>{
     if(!response.ok) throw Error('Word list unavailable');
     return response.text();
   }).then(text=>new Set([...wordAnswers,...text.split(/\s+/)]),()=>{

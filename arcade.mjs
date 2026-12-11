@@ -34,8 +34,9 @@ export function addRun(current, run, zone = Intl.DateTimeFormat().resolvedOption
   const best = {...current.best};
   const key = run.game + '_' + run.mode;
   const previous = stats[key] ?? {played:0,wins:0,best:null};
-  const eligible = run.mode !== 'versus' && (run.game === 'memory' ? run.won : run.score > 0);
-  const improved = value => value == null || (run.game === 'memory' ? run.score < value : run.score > value);
+  const fewest = ['memory','words'].includes(run.game);
+  const eligible = run.mode !== 'versus' && (fewest ? run.won : run.score > 0);
+  const improved = value => value == null || (fewest ? run.score < value : run.score > value);
   stats[key] = {
     played:previous.played + 1,
     completed:(previous.completed ?? Math.max(previous.wins,previous.played - journal.filter(entry =>
@@ -66,6 +67,11 @@ export function addRun(current, run, zone = Intl.DateTimeFormat().resolvedOption
 export function dailySolitaire(at = Date.now()) {
   const day = new Date(at).toISOString().slice(0,10);
   return {day,seed:Number(day.replaceAll('-',''))};
+}
+
+export function rotatingChallenge(at = Date.now()) {
+  const daily=dailySolitaire(at);
+  return {...daily,game:Math.floor(Date.parse(daily.day)/86400000)%2?'memory':'tiles'};
 }
 
 export function encodeDraft(draft) {

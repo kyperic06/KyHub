@@ -121,3 +121,14 @@ test('2048 works on compact and large boards',()=>{
     assert.equal(shifted.board[0],4);
   }
 });
+
+test('daily Word Orbit only improves best on a solved puzzle with fewer turns',async()=>{
+  const {addRun,rotatingChallenge}=await import('./arcade.mjs');
+  const at=Date.parse('2026-12-31T17:00:00Z');
+  let saved=addRun({},{id:'lost',game:'words',mode:'daily',at,score:6,finished:true,won:false},'UTC');
+  assert.equal(saved.stats.words_daily.best,null);
+  saved=addRun(saved,{id:'won',game:'words',mode:'daily',at,score:4,finished:true,won:true},'UTC');
+  saved=addRun(saved,{id:'faster',game:'words',mode:'daily',at,score:3,finished:true,won:true},'UTC');
+  assert.equal(saved.stats.words_daily.best,3);
+  assert.notEqual(rotatingChallenge(at).game,rotatingChallenge(at+86400000).game);
+});

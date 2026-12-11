@@ -1,3 +1,4 @@
+[hidden]{display:none!important}
 :root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;color:#f6efff;background:#110b27;--glass:#22163dbd;--stroke:#b482ff52;--accent:#c296ff}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 75% 15%,#552778 0%,transparent 43%),radial-gradient(ellipse at 10% 65%,#251145 0%,transparent 55%),#110b27}

@@ -1,4 +1,4 @@
-import {addRun, gameNames, modes, milestones, recentDates, encodeDraft} from './arcade.mjs?v=17';
+import {addRun, gameNames, modes, milestones, recentDates, encodeDraft, decodeDraft, canWriteDraft} from './arcade.mjs?v=18';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {addDoc, updateDoc, collection, doc, getDocFromServer, getDoc, getDocs, getFirestore, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, Timestamp, where, writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
@@ -120,7 +120,16 @@ export async function saveRun(run, expectedUid, draft = null) {
 
 function withDraft(data,draft) {
   const previous = data.drafts?.[draft.game];
-  if (previous?.updatedAt > draft.updatedAt ||
+  if (draft.editor) {
+    if (!canWriteDraft(previous,draft)) {
+      if (draft.clearId) return data;
+      const error = new Error('Another session changed this save');
+      error.code = 'draft-conflict';
+      error.remote = decodeDraft(previous) ?? null;
+      throw error;
+    }
+    if (draft.clearId && previous?.id !== draft.clearId) return data;
+  } else if (previous?.editor || previous?.updatedAt > draft.updatedAt ||
       (draft.clearId && previous?.id && previous.id !== draft.clearId)) return data;
   return {...data,best:data.best ?? {},drafts:{...data.drafts,[draft.game]:encodeDraft(draft)}};
 }

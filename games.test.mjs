@@ -132,3 +132,49 @@ test('daily Word Orbit only improves best on a solved puzzle with fewer turns',a
   assert.equal(saved.stats.words_daily.best,3);
   assert.notEqual(rotatingChallenge(at).game,rotatingChallenge(at+86400000).game);
 });
+
+test('Snake queues two quick turns without accepting a reversal', async () => {
+  const {queueSnakeTurn}=await import('./games.mjs');
+  const turns=[];
+  assert.equal(queueSnakeTurn(turns,'right','left'),false);
+  assert.equal(queueSnakeTurn(turns,'right','up'),true);
+  assert.equal(queueSnakeTurn(turns,'right','down'),false);
+  assert.equal(queueSnakeTurn(turns,'right','left'),true);
+  assert.equal(queueSnakeTurn(turns,'right','down'),false);
+  assert.deepEqual(turns,['up','left']);
+});
+
+test('Orbit Blocks can move after landing before the board locks the piece', async () => {
+  const {newBlocks,moveBlocks,landing,blockGrounded}=await import('./puzzles.mjs');
+  const field=newBlocks();
+  field.piece={type:'O',x:3,y:0,rotation:0};
+  assert.equal(moveBlocks(field,'lock'),false);
+  field.piece=landing(field);
+  assert.equal(blockGrounded(field),true);
+  assert.equal(moveBlocks(field,'down'),false);
+  assert.equal(moveBlocks(field,'left'),true);
+  assert.equal(field.board.flat().filter(Boolean).length,0);
+  assert.equal(moveBlocks(field,'lock'),true);
+  assert.deepEqual(field.board[19].slice(2,4),['O','O']);
+});
+
+test('Checkpoints detect another session and accept explicit replacement or a legacy baseline', async () => {
+  const {draftRevision,canWriteDraft}=await import('./arcade.mjs');
+  const legacy={id:'game',updatedAt:42};
+  const first={editor:'one',baseRevision:draftRevision(legacy),rev:'a'};
+  const second={editor:'two',baseRevision:draftRevision(legacy),rev:'b'};
+  assert.equal(canWriteDraft(legacy,first),true);
+  assert.equal(canWriteDraft(first,{...first,rev:'c'}),true);
+  assert.equal(canWriteDraft(first,second),false);
+  assert.equal(canWriteDraft(first,{...second,baseRevision:'a'}),true);
+  assert.equal(canWriteDraft(null,{...second,baseRevision:null}),true);
+  assert.equal(canWriteDraft({...first,clearId:'game',rev:'finished'},second),false);
+});
+
+test('Recap reports direction and size of a personal record difference', async () => {
+  const {compareRound}=await import('./arcade.mjs');
+  assert.equal(compareRound({game:'snake',score:12},9),'New personal best · 3 points more');
+  assert.equal(compareRound({game:'words',score:4,won:true},3),'1 guess above your best (3)');
+  assert.equal(compareRound({game:'words',score:6,won:false},3),'');
+  assert.equal(compareRound({game:'memory',mode:'versus',score:9,won:true},7),'');
+});

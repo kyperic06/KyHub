@@ -1,6 +1,6 @@
-import {newBlocks,moveBlocks,blockCells,landing,gradeGuess,dailyWord,wordAnswers} from './puzzles.mjs?v=17';
-import {modes,dailySolitaire,rotatingChallenge,gameNames,decodeDraft,addRun,milestones} from './arcade.mjs?v=17';
-import {directions, shuffle, slide, spawn, snakeStep, deal, seededRandom, suits, solitaireMove, drawCard} from './games.mjs?v=17';
+import {newBlocks,moveBlocks,blockCells,blockGrounded,landing,gradeGuess,dailyWord,wordAnswers} from './puzzles.mjs?v=18';
+import {modes,dailySolitaire,rotatingChallenge,gameNames,decodeDraft,draftRevision,compareRound,addRun,milestones} from './arcade.mjs?v=18';
+import {directions, shuffle, slide, spawn, snakeStep, deal, seededRandom, suits, queueSnakeTurn, solitaireMove, drawCard} from './games.mjs?v=18';
 
 const byId = id => document.getElementById(id);
 const board = byId('board');
@@ -18,6 +18,7 @@ let game, state, timer, score, ended, moveDirection;
 let accountRecords = null, accountUid = null, cloud;
 let round, resetAt = 0, saving = false, saveTimer, ownerAllowed = false, retryDelay=2000;
 const pending = new Map();
+let syncFailed = false;
 const modeSelect = byId('mode');
 const abbreviateTime = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
 const obstacles = new Set([37,38,39,40,66,82,98,157,173,189,215,216,217,218]);
@@ -27,7 +28,7 @@ const explanations = {
   words:'Guess the five-letter word in six tries. Green means correct position, yellow means elsewhere, and grey means no match. Repeated letters are counted separately.',
   snake:'Steer with swipes, arrows, or the direction pad. Collect energy orbs to grow. Hitting a wall, obstacle, or your own body ends the run.',
   tiles:'Swipe or use the arrows to slide all tiles. Matching tiles merge once per move. Reach 2048 and keep playing until no moves remain.',
-  cards:'Draw cards from the stock. Stack cards in descending order with alternating colours. Move each suit to its foundation from ace to king. Use Hint for a legal move or Undo to take back your last move.',
+  cards:'Drag a face-up card or select it and then select a destination. Draw from the stock. Stack cards in descending order with alternating colours. Move each suit to its foundation from ace to king. Use Hint for a legal move or Undo to take back your last move.',
   memory:'Flip two cards. Matches stay visible. Find every pair. In Two players mode, pass the device after a miss. A match earns a point and another turn.',
 };
 
@@ -158,6 +159,11 @@ function keepOutbox(uid,rows) {
 function queueSave(item, uid, immediate = false) {
   if (!uid || uid !== accountUid || !cloud) return;
   const rows = outbox(uid).filter(row => item.run || row.run || row.draft.game !== item.draft.game);
+  const prior = item.run ? null : queuedDraft(item.draft.game,uid);
+  if (prior?.blocked === 'draft-conflict') {
+    item.blocked = prior.blocked;
+    item.remote = prior.remote;
+  }
   keepOutbox(uid,[...rows,item]);
   clearTimeout(saveTimer);
   if (immediate) void flushSaves();
@@ -168,6 +174,8 @@ async function flushSaves() {
   const uid = accountUid;
   if (saving || !uid || !cloud) return;
   saving = true;
+  syncFailed = false;
+  renderSaveState();
   try {
     while (uid === accountUid && outbox(uid).length) {
       const item = outbox(uid).find(entry=>!entry.blocked);
@@ -180,6 +188,15 @@ async function flushSaves() {
       let result;
       try { result = item.run ? await cloud.saveRun(item.run,uid,item.draft) : await cloud.saveDraft(item.draft,uid); }
       catch(error) {
+        if (error?.code === 'draft-conflict' && !item.run) {
+          const latest = queuedDraft(item.draft.game,uid);
+          if (latest?.draft.editor === item.draft.editor) {
+            latest.blocked = 'draft-conflict';
+            latest.remote = error.remote;
+            keepOutbox(uid,outbox(uid));
+          }
+          continue;
+        }
         if(!['invalid-argument','permission-denied','failed-precondition'].includes(error?.code)) throw error;
         item.blocked=true; keepOutbox(uid,outbox(uid)); continue;
       }
@@ -190,12 +207,13 @@ async function flushSaves() {
     }
     if (uid === accountUid) {
       retryDelay=2000;
-      const blocked=outbox(uid).some(item=>item.blocked);
+      const blocked=outbox(uid).some(item=>item.blocked && item.blocked !== 'draft-conflict');
       byId('retry-save').hidden = !blocked;
       byId('retry-progress').hidden = !blocked;
       if(blocked) byId('account-status').textContent='Some saves need attention. Your other progress can still sync.';
     }
   } catch (error) {
+    syncFailed = true;
     console.warn('Progress sync failed',error?.code ?? 'unknown');
     if (uid === accountUid) {
       byId('account-status').textContent = 'Progress is waiting to sync.';
@@ -208,36 +226,117 @@ async function flushSaves() {
     }
   } finally {
     saving = false;
+    renderSaveState();
     if (uid !== accountUid && accountUid) void flushSaves();
   }
 }
 
 function resumable(key) { return key === 'tiles' || key === 'cards'; }
 
+function queuedDraft(key, uid = accountUid) {
+  return uid ? outbox(uid).findLast(item => !item.run && item.draft?.game === key) : null;
+}
+
+function remoteDraft(key) { return decodeDraft(accountRecords?.drafts?.[key]); }
+
 function findDraft(key) {
   if (!accountUid) return null;
-  const queued = outbox(accountUid).filter(item => item.draft?.game === key).at(-1)?.draft;
-  const remote = decodeDraft(accountRecords?.drafts?.[key]);
-  const draft = queued && queued.updatedAt >= (remote?.updatedAt ?? 0) ? queued : remote;
+  const queued = queuedDraft(key)?.draft;
+  const remote = remoteDraft(key);
+  if (!queued && outbox(accountUid).some(item => item.run && item.draft?.clearId === remote?.id &&
+      item.draft?.editor === remote?.editor)) return null;
+  const draft = queued ?? remote;
   return draft?.state && draft.updatedAt > resetAt ? draft : null;
 }
+
+function renderSaveState() {
+  const badge = byId('game-save-state');
+  const action = byId('game-save-action');
+  badge.hidden = !accountUid || !round;
+  action.hidden = true;
+  if (badge.hidden) return;
+  const draft = queuedDraft(game);
+  const own = outbox(accountUid).filter(item => item.run?.id === round.id || item.draft?.id === round.id);
+  if (draft?.blocked === 'draft-conflict') {
+    badge.textContent = 'Two saves found';
+    action.hidden = false;
+    action.textContent = 'Choose save';
+    action.onclick = () => chooseSave(game);
+  } else if (round.practice) {
+    badge.textContent = 'Practice only';
+  } else if (own.length) {
+    const deferred = syncFailed || !navigator.onLine || own.some(item => item.blocked);
+    badge.textContent = deferred ? 'Save pending · stored on this device' : 'Syncing…';
+    if (deferred) {
+      action.hidden = false;
+      action.textContent = 'Retry';
+      action.onclick = retryProgress;
+    }
+  } else {
+    badge.textContent = round.played && (ended || game === 'words' || (resumable(game) && round.mode === 'standard')) ?
+      'Saved to your account' : 'Google account connected';
+  }
+}
+function describeSave(draft) {
+  if (!draft?.state) return 'No unfinished game';
+  const detail = draft.game === 'cards' ? draft.state.moves + ' moves' : 'Score ' + draft.score;
+  return detail + ' · ' + new Date(draft.updatedAt).toLocaleString();
+}
+
+function chooseSave(key) {
+  const row = queuedDraft(key);
+  if (row?.blocked !== 'draft-conflict') return;
+  const uid = accountUid, dialog = byId('save-conflict');
+  if (dialog.open) return;
+  byId('save-conflict-title').textContent = 'Choose a ' + gameNames[key] + ' save';
+  byId('save-device-detail').textContent = describeSave(row.draft);
+  byId('save-cloud-detail').textContent = describeSave(row.remote);
+  dialog.returnValue = 'cancel';
+  dialog.addEventListener('close',() => {
+    if (uid !== accountUid || dialog.returnValue === 'cancel') return;
+    const latest = queuedDraft(key);
+    if (latest !== row) return;
+    if (round?.uid === uid && game === key && !byId('play').hidden && !ended) round.recorded = true;
+    if (dialog.returnValue === 'device') {
+      row.draft.baseRevision = draftRevision(row.remote);
+      delete row.blocked;
+      delete row.remote;
+      keepOutbox(uid,outbox(uid));
+      start(key,'standard',row.draft.seed,row.draft,null,true);
+      void flushSaves();
+    } else {
+      accountRecords = {...accountRecords,drafts:{...accountRecords?.drafts,[key]:row.remote}};
+      keepOutbox(uid,outbox(uid).filter(item => item !== row));
+      const draft = row.remote?.state ? row.remote : null;
+      if (draft) start(key,'standard',draft.seed,draft,null,true);
+      else start(key);
+    }
+  },{once:true});
+  dialog.showModal();
+}
+
 function renderContinue() {
+  renderSaveState();
   const [draft,other] = ['cards','tiles'].map(findDraft).filter(Boolean).sort((a,b) => b.updatedAt-a.updatedAt);
   byId('continue-panel').hidden = !draft;
   if (!draft) return;
   const local = outbox(accountUid).some(item => item.draft?.id === draft.id && item.draft.updatedAt >= draft.updatedAt);
   byId('continue-title').textContent = 'Continue ' + gameNames[draft.game];
+  const needsChoice = queuedDraft(draft.game)?.blocked === 'draft-conflict';
+  byId('continue-game').textContent = needsChoice ? 'Choose save' : 'Resume';
   byId('continue-detail').textContent = (draft.game === 'cards' ? draft.state.moves + ' moves' : 'Score ' + draft.score) +
-    ' · ' + (local ? 'Sync pending' : 'Saved ' + new Date(draft.updatedAt).toLocaleString());
-  byId('continue-game').onclick = () => start(draft.game,'standard',draft.seed,draft);
+    ' · ' + (needsChoice ? 'Two saves found' : local ? 'Sync pending' : 'Saved ' + new Date(draft.updatedAt).toLocaleString());
+  const resume = save => queuedDraft(save.game)?.blocked === 'draft-conflict' ? chooseSave(save.game) : start(save.game,'standard',save.seed,save,null,true);
+  byId('continue-game').onclick = () => resume(draft);
   const alternate=byId('other-save'); alternate.hidden=!other;
-  if(other){alternate.textContent='Resume '+gameNames[other.game];alternate.onclick=()=>start(other.game,'standard',other.seed,other);}
+  if(other){alternate.textContent=(queuedDraft(other.game)?.blocked === 'draft-conflict' ? 'Choose save for ' : 'Resume ')+gameNames[other.game];alternate.onclick=()=>resume(other);}
 }
 function checkpoint() {
   if (!round?.played || ended || round.mode !== 'standard' || !resumable(game) || round.uid !== accountUid || !accountUid) return;
   const snapshot = game === 'tiles' ? {board:state.board.slice(),reached:Boolean(state.reached)} :
     {...cardSnapshot(),history:structuredClone(state.history.slice(-5))};
   queueSave({draft:{game,id:round.id,score,seed:round.seed,state:snapshot,updatedAt:Date.now(),
+    editor:round.editor,baseRevision:round.baseRevision,rev:crypto.randomUUID(),
     elapsed:Math.round((performance.now() - round.startedAt)/1000)}},round.uid);
 }
 
@@ -248,6 +347,7 @@ function openGame(key) {
     return;
   }
   if (!resumable(key)) { start(key); return; }
+  if (queuedDraft(key)?.blocked === 'draft-conflict') { chooseSave(key); return; }
   const draft = findDraft(key);
   if (!draft) { start(key); return; }
   const dialog = byId('resume-dialog');
@@ -290,6 +390,8 @@ function recordRound(finished) {
   if (finished) {
     byId('recap-title').textContent = won ? 'Round complete' : 'Game over';
     byId('recap-result').textContent = detail + ' · ' + abbreviateTime(elapsed) + (run.moves == null ? '' : ' · ' + run.moves + ' moves');
+    byId('recap-reason').textContent = status.textContent === 'Game over' ? 'You hit the wall, an obstacle, or your trail.' : status.textContent;
+    byId('recap-best').textContent = completed.practice ? '' : compareRound(run,completed.previousBest);
     byId('recap-save').textContent = 'Saving round…';
     const earned = milestonesEarned(run);
     if(earned&&!completed.practice)byId('recap-result').textContent += ' · '+earned;
@@ -298,7 +400,8 @@ function recordRound(finished) {
   if (completed.practice) {byId('recap-save').textContent='Practice round';return;}
   if (!completed.uid || completed.uid !== accountUid || !cloud) return;
   if (finished) byId('recap-save').textContent = 'Saving round…';
-  const draft = game === 'words' ? wordDraft() : completed.mode === 'standard' && resumable(game) ? {game,clearId:completed.id,updatedAt:Date.now()} : null;
+  const draft = game === 'words' ? wordDraft() : completed.mode === 'standard' && resumable(game) ? {game,clearId:completed.id,updatedAt:Date.now(),
+    editor:completed.editor,baseRevision:completed.baseRevision,rev:crypto.randomUUID()} : null;
   queueSave({run,...(draft ? {draft} : {})},completed.uid,true);
 }
 
@@ -310,7 +413,7 @@ function finish(message) {
   recordRound(true);
 }
 function snakeFrame() {
-  state.direction = state.next;
+  state.direction = state.turns.shift() ?? state.direction;
   const next = snakeStep(state.body, state.direction, state.food, 16);
   if (next.dead || state.walls.has(next.body?.[0])) { finish('Game over'); return; }
   state.body = next.body;
@@ -366,10 +469,9 @@ function animateTiles(previous,next) {
 function directional(direction) {
   if (ended) return;
   if (game === 'snake') {
-    const [x,y] = directions[state.direction];
-    const [dx,dy] = directions[direction];
-    if (x+dx === 0 && y+dy === 0) return;
-    state.next = direction;
+    if (direction !== state.direction || state.turns.length) {
+      if (!queueSnakeTurn(state.turns,state.direction,direction)) return;
+    }
     if (!timer) startSnake();
   }
   if (game === 'tiles') {
@@ -471,32 +573,80 @@ function hintCard() {
   }
   status.textContent = state.stock.length || state.waste.length ? 'Try drawing from the stock.' : 'No legal moves found. Try undoing a move or starting a new deal.';
 }
+function commitCardMove(from, to) {
+  if (ended || to.type === 'waste') return false;
+  const before = cardSnapshot();
+  if (!solitaireMove(state,from,to)) return false;
+  rememberCards(before);
+  state.selected = null;
+  const total = state.foundations.reduce((sum,pile) => sum + pile.length,0);
+  updateScore(total);
+  if (total === 52) finish('You cleared the deck!');
+  else checkpoint();
+  return true;
+}
+
 function selectCard(target, selectable) {
   if (ended) return;
-  const beforeSelection = cardSnapshot();
-  const previous = state.selected ? beforeSelection : null;
-  if (previous && target.type !== 'waste' && solitaireMove(state,state.selected,target)) {
-    rememberCards(previous);
-    state.selected = null;
-    const total = state.foundations.reduce((sum,pile) => sum + pile.length,0);
-    updateScore(total);
-    if (total === 52) finish('You cleared the deck!');
-    else checkpoint();
-  } else {
+  if (!state.selected || !commitCardMove(state.selected,target)) {
     state.selected = selectable ? target : null;
     const source = target.type === 'waste' ? state.waste.at(-1) : state.piles[target.pile]?.[target.index];
-    if (selectable && source &&
-        solitaireMove(state,target,{type:'foundation',pile:source.s})) {
-      rememberCards(previous ?? beforeSelection);
-      state.selected = null;
-      const total = state.foundations.reduce((sum,pile) => sum + pile.length,0);
-      updateScore(total);
-      if (total === 52) finish('You cleared the deck!');
-      else checkpoint();
-    }
+    if (selectable && source) commitCardMove(target,{type:'foundation',pile:source.s});
   }
   render();
 }
+
+const cardTargets = new WeakMap();
+let cardDrag, ignorePointerClick = false;
+board.addEventListener('pointerdown',event => {
+  ignorePointerClick = false;
+  const element = event.target.closest('.face');
+  const source = cardTargets.get(element);
+  if (!event.isPrimary || event.button !== 0 || ended || !source || source.type === 'foundation') return;
+  cardDrag = {element,source,pointerId:event.pointerId,x:event.clientX,y:event.clientY,session:round};
+  element.setPointerCapture(event.pointerId);
+});
+function dropTarget(event) {
+  const hit = document.elementFromPoint(event.clientX,event.clientY);
+  return hit?.closest('.pile') ?? hit?.closest('.playing-card');
+}
+board.addEventListener('pointermove',event => {
+  if (cardDrag?.pointerId !== event.pointerId || round !== cardDrag.session) return;
+  const drag = cardDrag;
+  if (!drag.ghost && Math.hypot(event.clientX-drag.x,event.clientY-drag.y) >= 7) {
+    const bounds = drag.element.getBoundingClientRect();
+    drag.ghost = drag.element.cloneNode(true);
+    drag.ghost.classList.add('drag-preview');
+    drag.ghost.setAttribute('aria-hidden','true');
+    drag.ghost.tabIndex = -1;
+    Object.assign(drag.ghost.style,{width:bounds.width+'px',height:bounds.height+'px'});
+    board.append(drag.ghost);
+  }
+  if (!drag.ghost) return;
+  drag.ghost.style.transform = 'translate(' + (event.clientX-16) + 'px,' + (event.clientY-20) + 'px)';
+  drag.highlight?.classList.remove('drop-target');
+  drag.highlight = dropTarget(event);
+  drag.highlight?.classList.add('drop-target');
+});
+function endCardDrag(event, cancelled) {
+  if (cardDrag?.pointerId !== event.pointerId) return;
+  const {ghost,highlight,source,session} = cardDrag;
+  cardDrag = null;
+  ghost?.remove();
+  highlight?.classList.remove('drop-target');
+  if (!ghost) return;
+  ignorePointerClick = !cancelled;
+  const destination = cancelled ? null : cardTargets.get(dropTarget(event));
+  if (destination && round === session && commitCardMove(source,destination)) render();
+}
+board.addEventListener('pointerup',event => endCardDrag(event,false));
+board.addEventListener('pointercancel',event => endCardDrag(event,true));
+board.addEventListener('lostpointercapture',event => endCardDrag(event,true));
+board.addEventListener('click',event => {
+  if (!ignorePointerClick || !event.detail) return;
+  ignorePointerClick = false;
+  event.stopImmediatePropagation();
+},true);
 const rankLabel = card => ['A','2','3','4','5','6','7','8','9','10','J','Q','K'][card.rank-1];
 const suitNames = ['spades','hearts','clubs','diamonds'];
 const pipLayouts = {
@@ -537,6 +687,7 @@ function addCard(parent, card, target, fallback, action) {
   } else {
     element.setAttribute('aria-label',target.type === 'foundation' ? suitNames[target.pile] + ' foundation' : target.type === 'waste' ? 'Empty discard pile' : 'Empty tableau column');
   }
+  cardTargets.set(element,target);
   parent.append(element);
 }
 function render() {
@@ -605,6 +756,7 @@ function render() {
     state.piles.forEach((pile,i) => {
       const column = document.createElement('div');
       column.className = 'pile';
+      cardTargets.set(column,{type:'pile',pile:i});
       lower.append(column);
       if (!pile.length) addCard(column,null,{type:'pile',pile:i},'—',() => selectCard({type:'pile',pile:i},false));
       pile.forEach((card,index) => {
@@ -616,17 +768,28 @@ function render() {
     });
   }
 }
-function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32Array(1))[0], draft = null, dailyDay = null) {
+function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32Array(1))[0], draft = null, dailyDay = null, resumeLocal = false) {
   if (!accountUid) return;
   if (key === 'words' && !byId('play').hidden && game === 'words') return;
   if (key === 'words') { const daily = dailySolitaire(); mode='daily'; dailyDay=daily.day; draft=findWordDraft(daily.day); }
+  if (mode === 'standard' && queuedDraft(key)?.blocked === 'draft-conflict') { chooseSave(key); return; }
+  const local = queuedDraft(key)?.draft;
+  const sameBoard = game === key && round?.uid === accountUid && !byId('play').hidden;
+  const continuing = resumeLocal && local === draft && draft?.editor;
+  const replacingEditor = !draft && sameBoard && round.baseRevision !== undefined ? round : null;
+  const editor = continuing || replacingEditor?.editor || crypto.randomUUID();
+  const baseRevision = continuing ? draft.baseRevision : replacingEditor ? replacingEditor.baseRevision :
+    draftRevision(draft ?? remoteDraft(key));
   if (!byId('play').hidden) recordRound(false);
   unlockAudio();
   clearInterval(timer);
   clearTimeout(timer);
   timer = undefined;
   game = key;
-  round = {uid:accountUid,id:draft?.id ?? crypto.randomUUID(),mode,seed,dailyDay,played:Boolean(draft),recorded:false,
+  byId('play').dataset.game = key;
+  const previousBest = accountRecords?.stats?.[key + '_' + mode]?.best ??
+    (mode === 'standard' ? accountRecords?.best?.[key] : null);
+  round = {previousBest,editor,baseRevision,uid:accountUid,id:draft?.id ?? crypto.randomUUID(),mode,seed,dailyDay,played:Boolean(draft),recorded:false,
     startedAt:performance.now() - (draft?.elapsed ?? 0)*1000};
   if(byId('recap').open)byId('recap').close();
   byId('block-start-row').hidden = key !== 'blocks';
@@ -654,7 +817,7 @@ function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32A
     controls.append(arrow);
   }
   if (key === 'snake') {
-    state = {body:[136,135,134], direction:'right',next:'right',food:141,
+    state = {body:[136,135,134], direction:'right',turns:[],food:141,
       walls:mode === 'obstacles' ? obstacles : new Set(),remaining:60000};
     const pause = button('Start', () => {
       if (ended) return;
@@ -664,7 +827,7 @@ function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32A
         status.textContent = 'Paused';
         pause.textContent = 'Resume';
       } else {
-        directional(state.next);
+        startSnake();
       }
     }, 'primary');
     controls.append(pause);
@@ -695,14 +858,17 @@ function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32A
       status.textContent = state.won ? 'Daily word solved!' : 'The word was ' + state.answer.toUpperCase();
       byId('recap-title').textContent = state.won ? 'Round complete' : 'Game over';
       byId('recap-result').textContent = state.won ? 'Solved in '+state.guesses.length+' / 6' : status.textContent;
+      byId('recap-reason').textContent = status.textContent;
+      byId('recap-best').textContent = '';
       byId('recap-save').textContent='Today’s result is saved.';
       byId('recap').showModal();
     }
     void loadDictionary();
   }
+  renderSaveState();
   updateScore(draft?.score ?? 0,false);
   render();
-  if(key==='words'){board.tabIndex=-1;board.focus();}
+  if(key==='words'){board.tabIndex=-1;board.focus({preventScroll:true});}
   else if(key==='blocks')byId('block-start-row').querySelector('button').focus({preventScroll:true});
   else byId('back').focus();
 }
@@ -734,7 +900,7 @@ function showScreen(screen,updateHistory=true) {
 }
 function leavePlay() {
   if (byId('play').hidden) return;
-  for(const id of ['recap','how-to'])if(byId(id).open)byId(id).close();
+  for(const id of ['recap','how-to','save-conflict'])if(byId(id).open)byId(id).close();
   if (game === 'words') { if (!ended) persistWord(); }
   else if (round.mode === 'standard' && resumable(game) && round.uid && round.uid === accountUid) checkpoint();
   else recordRound(false);
@@ -780,7 +946,7 @@ byId('replay').addEventListener('click',() => start('cards',round.mode,round.see
 function retryProgress() {
   if(!accountUid) return;
   const entries=outbox(accountUid);
-  for(const entry of entries) delete entry.blocked;
+  for(const entry of entries) if(entry.blocked !== 'draft-conflict') delete entry.blocked;
   keepOutbox(accountUid,entries);
   void flushSaves();
 }
@@ -798,6 +964,7 @@ document.addEventListener('visibilitychange',()=>{
   if(game==='blocks')toggleBlocks();
 });
 window.addEventListener('online',flushSaves);
+window.addEventListener('offline',renderSaveState);
 window.addEventListener('pagehide',() => {
   if (byId('play').hidden) return;
   if (game === 'words') { if (!ended) persistWord(); }
@@ -805,7 +972,7 @@ window.addEventListener('pagehide',() => {
   else recordRound(false);
 });
 document.addEventListener('keydown', event => {
-  if(byId('recap').open)return;
+  if(byId('recap').open || byId('save-conflict').open || byId('resume-dialog').open)return;
   if (!byId('play').hidden && !byId('how-to').open && event.target !== modeSelect) {
     if (game === 'blocks') {
       const key = {ArrowLeft:'left',ArrowRight:'right',ArrowDown:'down',ArrowUp:'rotate',' ':'drop',z:'rotateBack',p:'pause',Escape:'pause'}[event.key];
@@ -838,12 +1005,13 @@ board.addEventListener('pointerup', event => {
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed',error));
 
-import('./cloud.mjs?v=17').then(module => {
+import('./cloud.mjs?v=18').then(module => {
   cloud = module;
   const account = byId('account');
   account.hidden = false;
   cloud.connectAccount(account,byId('account-status'),(progress,uid,lastReset = 0) => {
     const changed = uid !== accountUid;
+    if (changed && byId('save-conflict').open) byId('save-conflict').close();
     accountRecords = progress;
     accountUid = uid;
     refreshDisplayPreferences();
@@ -888,17 +1056,33 @@ function toggleBlocks() {
   if(document.activeElement===control){board.tabIndex=-1;board.focus({preventScroll:true});}
   status.textContent='';
   round.played=true;
-  timer=setTimeout(blockTick,Math.max(90,1050*(.83**(state.level-1))));
+  scheduleBlockTick(true);
 }
-function blockTick() {
-  timer=undefined;
-  blockAction('tick',true);
-  if(!ended) timer=setTimeout(blockTick,Math.max(85,800*(.83**(state.level-1))));
+function scheduleBlockTick(first = false) {
+  const grounded = blockGrounded(state);
+  const delay = grounded ? (state.lockResets >= 8 ? 0 : 450) :
+    Math.max(85,(first ? 1050 : 800)*(.83**(state.level-1)));
+  timer = setTimeout(() => {
+    timer = undefined;
+    blockAction(grounded ? 'lock' : 'tick',true);
+  },delay);
 }
 function blockAction(action,tick=false) {
   if(ended||(!timer&&!tick)) return;
   const previous=state.lines;
-  if(!moveBlocks(state,action)) return;
+  const wasGrounded=blockGrounded(state);
+  const moved=moveBlocks(state,action);
+  if(moved || tick) {
+    const grounded=blockGrounded(state);
+    const replaced=action==='drop'||action==='lock';
+    if(replaced || (!wasGrounded && action==='tick')) state.lockResets=0;
+    else if(wasGrounded) state.lockResets=(state.lockResets ?? 0)+1;
+    if(tick || replaced || grounded!==wasGrounded || grounded) {
+      clearTimeout(timer);
+      if(!state.over) scheduleBlockTick();
+    }
+  }
+  if(!moved) return;
   if(state.lines>previous) {
     state.flareUntil=performance.now()+450;
     status.textContent=(state.lines-previous)+' cleared · '+state.lines+' total';
@@ -940,7 +1124,7 @@ function drawBlocks() {
 
 let dictionaryPromise;
 function loadDictionary() {
-  dictionaryPromise ??= fetch('./words.txt?v=17').then(response=>{
+  dictionaryPromise ??= fetch('./words.txt?v=18').then(response=>{
     if(!response.ok) throw Error('Word list unavailable');
     return response.text();
   }).then(text=>new Set([...wordAnswers,...text.split(/\s+/)]),()=>{
@@ -992,7 +1176,7 @@ function startWordPractice() {
   status.textContent='Practice word. Daily progress stays saved.';
   updateScore(0,false);
   render();
-  board.focus();
+  board.focus({preventScroll:true});
 }
 
 function drawWords() {

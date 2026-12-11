@@ -90,3 +90,28 @@ export function decodeDraft(draft) {
     return null;
   }
 }
+
+export function draftRevision(draft) {
+  if (!draft) return null;
+  return draft.rev ?? [draft.id ?? draft.clearId ?? '',draft.updatedAt].join(':');
+}
+
+export function canWriteDraft(previous, draft) {
+  return Boolean(previous && draft.editor && previous.editor === draft.editor) ||
+    draftRevision(previous) === draft.baseRevision;
+}
+
+export function compareRound(run, previous) {
+  const lowerIsBetter = ['memory','words'].includes(run.game);
+  if (run.mode === 'versus' || (lowerIsBetter ? !run.won : !run.score)) return '';
+  if (previous == null) return 'First personal best';
+  const unit = {memory:'turn',words:'guess',cards:'foundation card'}[run.game] ?? 'point';
+  const difference = lowerIsBetter ? previous - run.score : run.score - previous;
+  if (!difference) return 'Matched your personal best';
+  const amount = Math.abs(difference);
+  const label = amount === 1 ? unit : unit + (unit === 'guess' ? 'es' : 's');
+  if (difference > 0) {
+    return 'New personal best · ' + amount + ' ' + label + (lowerIsBetter ? ' fewer' : ' more');
+  }
+  return amount + ' ' + label + (lowerIsBetter ? ' above' : ' below') + ' your best (' + previous + ')';
+}

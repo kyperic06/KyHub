@@ -166,3 +166,12 @@ export function verifyReplay(game, seed, actions) {
   }
   throw Error('Unknown game');
 }
+
+export function queueSnakeTurn(turns, current, next) {
+  if (turns.length >= 2) return false;
+  const previous = turns.at(-1) ?? current;
+  const [x,y] = directions[previous], [dx,dy] = directions[next];
+  if (previous === next || (x + dx === 0 && y + dy === 0)) return false;
+  turns.push(next);
+  return true;
+}

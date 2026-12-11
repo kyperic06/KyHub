@@ -1,4 +1,4 @@
-import {shuffle} from './games.mjs?v=17';
+import {shuffle} from './games.mjs?v=18';
 
 export const blockTypes = {
   I:[[1,0],[1,1],[1,2],[1,3]], O:[[0,0],[1,0],[0,1],[1,1]],
@@ -38,6 +38,10 @@ export function landing(state) {
   return ghost;
 }
 
+export function blockGrounded(state) {
+  return !fits(state.board,{...state.piece,y:state.piece.y+1});
+}
+
 export function moveBlocks(state,action) {
   if (state.over) return false;
   let piece = state.piece;
@@ -69,7 +73,7 @@ export function moveBlocks(state,action) {
   if (action === 'drop') {
     piece = landing(state);
     state.score += (piece.y - state.piece.y)*2;
-  } else {
+  } else if (action !== 'lock') {
     if (!['tick','down'].includes(action)) return false;
     const advanced = {...piece,y:piece.y+1};
     if (fits(state.board,advanced)) {
@@ -77,7 +81,8 @@ export function moveBlocks(state,action) {
       if (action === 'down') state.score++;
       return true;
     }
-  }
+    return false;
+  } else if (!blockGrounded(state)) return false;
   const cells = blockCells(piece);
   if (cells.some(([,y])=>y<0)) {state.over=true;return true;}
   for(const [x,y] of cells) state.board[y][x]=piece.type;

@@ -7,7 +7,7 @@
 <title>KyHub Arcade</title>
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="stylesheet" href="./style.css?v=17">
+<link rel="stylesheet" href="./style.css?v=18">
 </head>
 <body>
 <header><a href="./" class="brand">◈ KyHub</a><nav aria-label="KyHub"><button id="results-nav" hidden>Stats &amp; results</button><button id="profile-nav" hidden>Profile</button><button id="owner-nav" hidden>Owner Centre</button><button id="account" hidden disabled>Sign in with Google</button></nav></header>
@@ -79,11 +79,20 @@
 <label id="mode-label" for="mode" hidden>Mode <select id="mode"></select></label>
 <dialog id="how-to" aria-labelledby="how-to-title"><h2 id="how-to-title">How to play</h2><p id="help"></p><form method="dialog"><button>Close</button></form></dialog><div class="stats"><span id="score"></span><span id="best"></span><span id="milestone"></span></div>
 <div id="block-start-row" hidden></div><div id="board"></div>
-<div id="controls"></div><p id="status" role="status"></p>
-<dialog id="recap" aria-labelledby="recap-title"><h2 id="recap-title">Round recap</h2><p id="recap-result"></p><p id="recap-save" role="status"></p><button id="retry-save" hidden>Retry save</button> <button id="recap-again">Play again</button> <button id="recap-results">View results</button> <button id="recap-close">See board</button></dialog><div class="play-actions"><button id="restart">New game</button> <button id="replay" hidden>Replay this deal</button> <button id="game-settings">Game settings</button> <button id="end-round">End round</button></div>
+<div id="controls"></div><p id="status" role="status"></p><div class="game-save"><span id="game-save-state" role="status"></span><button id="game-save-action" hidden>Retry</button></div>
+<dialog id="recap" aria-labelledby="recap-title"><h2 id="recap-title">Round recap</h2><p id="recap-reason"></p><p id="recap-result"></p><p id="recap-best"></p><p id="recap-save" role="status"></p><button id="retry-save" hidden>Retry save</button> <button id="recap-again">Play again</button> <button id="recap-results">View results</button> <button id="recap-close">See board</button></dialog><div class="play-actions"><button id="restart">New game</button> <button id="replay" hidden>Replay this deal</button> <button id="game-settings">Game settings</button> <button id="end-round">End round</button></div>
 </section>
 <dialog id="resume-dialog" aria-labelledby="resume-title"><h2 id="resume-title">Resume your saved game?</h2><form method="dialog"><button value="cancel">Cancel</button> <button value="new">New game</button> <button value="resume">Resume</button></form></dialog>
+<dialog id="save-conflict" aria-labelledby="save-conflict-title">
+  <h2 id="save-conflict-title">Choose a save</h2>
+  <p>This game was also saved in another session. Choose which board to continue.</p>
+  <form method="dialog" class="save-options">
+    <button value="device">Keep this device’s save <small id="save-device-detail"></small></button>
+    <button value="cloud">Use the cloud save <small id="save-cloud-detail"></small></button>
+    <button value="cancel" autofocus>Decide later</button>
+  </form>
+</dialog>
 </main>
-<script type="module" src="./app.mjs?v=17"></script>
+<script type="module" src="./app.mjs?v=18"></script>
 </body>
 </html>

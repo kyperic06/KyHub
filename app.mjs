@@ -11,7 +11,46 @@ const games = {
   memory: { title:'Memory Match', symbol:'✦', description:'Turn over cards and find pairs.', help:'Turn over two cards at a time to find all eight pairs.' },
 };
 let game, state, timer, score, ended, moveDirection;
-let records;
+let records, accountRecords = null, cloud;
+
+const feedbackButton = byId('feedback');
+let feedbackEnabled = false;
+try { feedbackEnabled = localStorage.getItem('kyhub-feedback') === 'on'; } catch { /* private browsing */ }
+let audio;
+function applyFeedbackPreference() {
+  feedbackButton.setAttribute('aria-pressed', String(feedbackEnabled));
+}
+function playFeedback(pitch) {
+  if (!feedbackEnabled) return;
+  navigator.vibrate?.(22);
+  if (!audio || audio.state !== 'running') return;
+  const tone = audio.createOscillator();
+  const amplitude = audio.createGain();
+  const now = audio.currentTime;
+  tone.type = 'sine';
+  tone.frequency.setValueAtTime(pitch, now);
+  amplitude.gain.setValueAtTime(.07, now);
+  amplitude.gain.exponentialRampToValueAtTime(.001, now+.12);
+  tone.connect(amplitude).connect(audio.destination);
+  tone.start(now);
+  tone.stop(now+.12);
+}
+function unlockAudio() {
+  if (!feedbackEnabled) return;
+  const AudioContext = window.AudioContext ?? window.webkitAudioContext;
+  if (!AudioContext) return;
+  audio ??= new AudioContext();
+  audio.resume().catch(() => {});
+}
+feedbackButton.addEventListener('click', () => {
+  feedbackEnabled = !feedbackEnabled;
+  applyFeedbackPreference();
+  try { localStorage.setItem('kyhub-feedback',feedbackEnabled ? 'on' : 'off'); } catch { /* storage unavailable */ }
+  unlockAudio();
+  playFeedback(550);
+});
+applyFeedbackPreference();
+
 try { records = JSON.parse(localStorage.getItem('kyhub-bests')) ?? {}; } catch { records = {}; }
 
 function button(label, action, classes = '') {
@@ -36,13 +75,23 @@ function cell(parent, text = '', classes = '') {
   return element;
 }
 function updateScore(value, save = true) {
+  if (save && (game === "memory" || value > score)) playFeedback(660);
   score = value;
+  if (save && accountRecords !== null) {
+    const previous = accountRecords[game];
+    if (previous === undefined || (game === "memory" ? score < previous : score > previous)) {
+      cloud.savePersonalBest(game,score).catch(() => {
+        byId("account-status").textContent = "Cloud save failed. Your device best is still available.";
+      });
+    }
+  }
   if (save && (records[game] === undefined || (game === 'memory' ? score < records[game] : score > records[game]))) {
     records[game] = score;
     try { localStorage.setItem('kyhub-bests', JSON.stringify(records)); } catch { /* storage unavailable */ }
   }
   byId('score').textContent = (game === 'memory' ? 'Turns ' : 'Score ') + score;
-  byId('best').textContent = 'Best ' + (records[game] ?? '—');
+  const best = accountRecords?.[game] ?? records[game];
+  byId('best').textContent = 'Best ' + (best ?? '—');
 }
 function finish(message) {
   ended = true;
@@ -195,6 +244,7 @@ function render() {
   }
 }
 function start(key) {
+  unlockAudio();
   clearInterval(timer);
   clearTimeout(timer);
   timer = undefined;
@@ -265,3 +315,36 @@ board.addEventListener('pointerup', event => {
   moveDirection(Math.abs(dx) > Math.abs(dy) ? dx > 0 ? 'right' : 'left' : dy > 0 ? 'down' : 'up');
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed',error));
+
+import('./cloud.mjs').then(module => {
+  cloud = module;
+  const account = byId('account');
+  const rankingGame = byId('ranking-game');
+  const rankingList = byId('ranking-list');
+  const rankingStatus = byId('ranking-status');
+  account.hidden = false;
+  byId('rankings').hidden = false;
+  cloud.connectAccount(account,byId('account-status'),progress => {
+    accountRecords = progress;
+    if (game !== undefined && !byId('play').hidden) updateScore(score,false);
+  });
+  for (const [key,info] of Object.entries(games)) {
+    rankingGame.add(new Option(info.title,key));
+  }
+  let stop = () => {};
+  function rank() {
+    stop();
+    rankingList.replaceChildren();
+    rankingStatus.textContent = 'Connecting…';
+    stop = cloud.watchLeaderboard(rankingGame.value,(rows,fromCache) => {
+      rankingList.replaceChildren(...rows.map(row => {
+        const item = document.createElement('li');
+        item.textContent = (row.displayName ?? 'Player') + ' · ' + row.score;
+        return item;
+      }));
+      rankingStatus.textContent = fromCache ? 'Offline' : rows.length ? '' : 'No verified scores yet.';
+    }, () => { rankingStatus.textContent = 'Leaderboard unavailable'; });
+  }
+  rankingGame.addEventListener('change',rank);
+  rank();
+}).catch(() => {});

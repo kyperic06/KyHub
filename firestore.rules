@@ -1,0 +1,31 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function googleUser(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function inRange(best, key, low, high) {
+      return !(key in best) || (best[key] is int && best[key] >= low && best[key] <= high);
+    }
+    function validProgress() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['best']) && data.best is map
+        && data.best.keys().hasOnly(['snake','tiles','cards','memory'])
+        && inRange(data.best,'snake',0,253)
+        && inRange(data.best,'tiles',0,100000000)
+        && inRange(data.best,'cards',0,52)
+        && inRange(data.best,'memory',8,1000000);
+    }
+    match /progress/{uid} {
+      allow get: if googleUser(uid);
+      allow create, update: if googleUser(uid) && validProgress();
+    }
+    match /leaderboards/{game}/scores/{uid} {
+      allow get: if game in ['snake','tiles','cards','memory'];
+      allow list: if game in ['snake','tiles','cards','memory'] && request.query.limit <= 20;
+      // Trusted score verification must precede publication through the Admin SDK.
+      allow write: if false;
+    }
+  }
+}

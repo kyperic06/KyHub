@@ -1,7 +1,7 @@
-import {addRun, gameNames, modes, milestones, recentDates, encodeDraft} from './arcade.mjs?v=13';
+import {addRun, gameNames, modes, milestones, recentDates, encodeDraft} from './arcade.mjs?v=14';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import {collection, doc, getDocFromServer, getDoc, getDocs, getFirestore, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, Timestamp, where, writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import {addDoc, updateDoc, collection, doc, getDocFromServer, getDoc, getDocs, getFirestore, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, Timestamp, where, writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 
 const app = initializeApp({
   apiKey: 'AIzaSyB5VV5H609AKuO6SnORj3KBiQxOg5nsKGo',
@@ -157,6 +157,7 @@ export function connectProfile(onOwnerAccess) {
   const load = element('owner-load');
   const journalGame = element('journal-game'), journalMode = element('journal-mode'), journalResult = element('journal-result');
   journalGame.replaceChildren(new Option('All games',''),...Object.entries(gameNames).map(([key,name]) => new Option(name,key)));
+  let feedbackCursor, indexedField;
   let activeUid, page, unsubscribe = () => {};
   let ownerUnsubscribe = () => {};
   let generation = 0;
@@ -186,6 +187,11 @@ export function connectProfile(onOwnerAccess) {
     load.setAttribute('aria-pressed','true');
     element('owner-history-button').setAttribute('aria-pressed','false');
     history.replaceChildren();
+    element('owner-feedback-list').replaceChildren();
+    element('owner-summary').textContent='';
+    element('announcement-preview').textContent='';
+    element('announcement-text').value='';
+    feedbackCursor=undefined;
     profileStatus.textContent = '';
     ownerStatus.textContent = '';
     list.replaceChildren();
@@ -198,8 +204,8 @@ export function connectProfile(onOwnerAccess) {
       await runTransaction(db,async tx => {
         const current = await tx.get(profile);
         if (auth.currentUser?.uid !== user.uid) return;
-        tx.set(profile,{email:user.email,displayName:current.get('displayName') ??
-          (user.displayName?.trim().slice(0,32) || 'Player'), lastSeen:serverTimestamp()});
+        const displayName=current.get('displayName') ?? (user.displayName?.trim().slice(0,32) || 'Player');
+        tx.set(profile,{email:user.email,displayName,searchName:displayName.toLowerCase(),searchEmail:user.email.toLowerCase(),lastSeen:serverTimestamp()});
       });
       const current = await getDoc(profile);
       if (version === generation) profileName.value = current.get('displayName') ?? '';
@@ -252,6 +258,12 @@ export function connectProfile(onOwnerAccess) {
       summary.textContent = Object.entries(gameNames).map(([game,name]) => name + ' ' +
         days.reduce((n,{counts}) => n + (counts[game] ?? 0),0)).join(' · ');
       activityPanel.replaceChildren(chart,summary);
+      const week=days.slice(-7);
+      const gameTotals=Object.entries(gameNames).map(([game,name])=>[name,week.reduce((n,day)=>n+(day.counts[game]??0),0)]).sort((a,b)=>b[1]-a[1]);
+      const played=gameTotals.reduce((sum,row)=>sum+row[1],0);
+      element('weekly-summary').textContent=played ? played+' rounds · '+gameTotals[0][0]+' most played · '+week.reduce((n,day)=>n+(day.counts.records??0),0)+' new records' : 'No rounds saved this week.';
+      const latest=journal.find(run=>run.finished);
+      element('recent-highlight').textContent=latest ? 'Latest finished round · '+gameNames[latest.game]+' · '+latest.score+(latest.game==='words'||latest.game==='memory'?' turns':' points') : 'Finish a round to see your latest result here.';
       element('profile-milestones').replaceChildren(...milestones.map(milestone => {
         const row = document.createElement('li');
         row.textContent = (milestone.test(best,stats) ? '✓ ' : '◇ ') + milestone.title + ' · ' + milestone.detail;
@@ -271,7 +283,7 @@ export function connectProfile(onOwnerAccess) {
   function updateJournalModes() {
     const options = journalGame.value ? Object.entries(modes[journalGame.value]) :
       [...new Map(Object.values(modes).flatMap(Object.entries)).keys()].map(mode =>
-        [mode,{standard:'Standard',relaxed:'Relaxed',expert:'Expert',obstacles:'Obstacle course',timed:'60-second challenge',versus:'Pass and play',daily:'Daily Solitaire'}[mode]]);
+        [mode,{standard:'Standard',relaxed:'Relaxed',expert:'Expert',obstacles:'Obstacle course',timed:'60-second challenge',versus:'Pass and play',daily:'Daily challenge',compact:'Compact 3 × 3',large:'Large 5 × 5'}[mode]]);
     journalMode.replaceChildren(new Option('All modes',''),...options.map(([key,value]) => new Option(value,key)));
   }
   function renderJournal() {
@@ -307,7 +319,7 @@ export function connectProfile(onOwnerAccess) {
     if (!user || user.uid !== activeUid || !displayName) return;
     const version = generation;
     try {
-      await setDoc(doc(db,'privateProfiles',user.uid),{email:user.email,displayName,lastSeen:serverTimestamp()});
+      await setDoc(doc(db,'privateProfiles',user.uid),{email:user.email,displayName,searchName:displayName.toLowerCase(),searchEmail:user.email.toLowerCase(),lastSeen:serverTimestamp()});
       if (version === generation) profileStatus.textContent = 'Profile saved.';
     } catch {
       if (version === generation) profileStatus.textContent = 'Profile could not be saved.';
@@ -346,7 +358,10 @@ export function connectProfile(onOwnerAccess) {
     history.textContent = 'Loading moderation history…';
     try {
       await grantRead(uid,'view_moderation_history');
-      const filters = [where('action','in',['ban','unban','reset']),orderBy('at','desc'),limit(25)];
+      const action=element('history-action').value;
+      const date=element('history-start').value;
+      const filters = [action?where('action','==',action):where('action','in',['ban','unban','reset']),orderBy('at','desc'),limit(25)];
+      if(date)filters.push(where('at','>=',Timestamp.fromDate(new Date(date+'T00:00:00'))));
       if (cursor) filters.push(startAfter(cursor));
       const result = await getDocs(query(collection(db,'ownerAudit'),...filters));
       if (version !== generation) return;
@@ -358,17 +373,86 @@ export function connectProfile(onOwnerAccess) {
     }
   }
   function showOwnerView(view) {
-    const players = view === 'players';
-    element('owner-directory').hidden = !players;
-    element('owner-history-view').hidden = players;
-    load.setAttribute('aria-pressed',String(players));
-    element('owner-history-button').setAttribute('aria-pressed',String(!players));
+    const panels={overview:'owner-overview',players:'owner-directory',history:'owner-history-view',feedback:'owner-feedback',announcement:'owner-announcement'};
+    const buttons={overview:'owner-overview-button',players:'owner-load',history:'owner-history-button',feedback:'owner-feedback-button',announcement:'owner-announcement-button'};
+    for(const [key,id] of Object.entries(panels)) {
+      element(id).hidden=key!==view;
+      element(buttons[key]).setAttribute('aria-pressed',String(key===view));
+    }
   }
+  async function loadOverview() {
+    const uid=activeUid, version=generation;
+    if(!uid||owner.hidden)return;
+    const summary=element('owner-summary');
+    summary.textContent='Loading overview…';
+    try {
+      await grantRead(uid,'view_registered_players');
+      const [people,bans,actions]=await Promise.all([
+        getDocs(query(collection(db,'privateProfiles'),orderBy('lastSeen','desc'),limit(5))),
+        getDocs(query(collection(db,'accountStatus'),where('banned','==',true),limit(25))),
+        getDocs(query(collection(db,'ownerAudit'),where('action','in',['ban','unban','reset']),orderBy('at','desc'),limit(3))),
+      ]);
+      if(version!==generation)return;
+      const active=bans.docs.filter(entry=>!entry.get('until')||entry.get('until').toMillis()>Date.now());
+      const expiring=active.filter(entry=>entry.get('until')?.toMillis()<Date.now()+86400000);
+      const lines=[(bans.size===25?'First 25 ban records · ':'')+active.length+' active bans · '+expiring.length+' expiring within 24 hours',
+        'Recent players · '+(people.docs.map(entry=>entry.get('displayName')).join(', ')||'None'),
+        'Recent actions · '+(actions.docs.map(entry=>entry.get('action')+' '+entry.get('at')?.toDate().toLocaleDateString()).join(', ')||'None')];
+      summary.replaceChildren(...lines.map(line=>{const item=document.createElement('span');item.textContent=line;return item;}));
+    } catch {if(version===generation)summary.textContent='Overview is unavailable.';}
+  }
+  async function loadFeedback(cursor) {
+    const uid=activeUid,version=generation,list=element('owner-feedback-list');
+    if(!uid||owner.hidden)return;
+    list.textContent='Loading reports…';
+    try {
+      await grantRead(uid,'view_registered_players');
+      const clauses=[orderBy('at','desc'),limit(25)];
+      if(cursor)clauses.push(startAfter(cursor));
+      const result=await getDocs(query(collection(db,'feedback'),...clauses));
+      if(version!==generation)return;
+      feedbackCursor=result.docs.at(-1);
+      element('feedback-next').hidden=result.size<25;
+      list.replaceChildren(...result.docs.map(entry=>{
+        const item=document.createElement('li');
+        const text=document.createElement('p');
+        text.textContent=(gameNames[entry.get('game')]??'General')+' · '+entry.get('text');
+        const select=document.createElement('select');
+        select.setAttribute('aria-label','Report status');
+        for(const [key,value] of [['new','New'],['review','In review'],['resolved','Resolved']])select.add(new Option(value,key));
+        select.value=entry.get('status');
+        select.addEventListener('change',async()=>{
+          if(version!==generation||owner.hidden)return;
+          try{await grantRead(uid,'view_registered_players');await updateDoc(entry.ref,{status:select.value});}
+          catch{select.value=entry.get('status');}
+        });
+        item.append(text,select);
+        return item;
+      }));
+      if(result.empty) list.textContent='No feedback reports.';
+    }catch{if(version===generation)list.textContent='Feedback is unavailable.';}
+  }
+  element('owner-overview-button').addEventListener('click',()=>{showOwnerView('overview');void loadOverview();});
+  element('owner-feedback-button').addEventListener('click',()=>{showOwnerView('feedback');void loadFeedback();});
+  element('feedback-next').addEventListener('click',()=>loadFeedback(feedbackCursor));
+  element('owner-announcement-button').addEventListener('click',()=>showOwnerView('announcement'));
+  element('announcement-text').addEventListener('input',()=>{element('announcement-preview').textContent=element('announcement-text').value.trim();});
+  element('announcement-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const text=element('announcement-text').value.trim();
+    const status=element('announcement-status');
+    if(owner.hidden||!activeUid||!text||!window.confirm('Publish this announcement for all KyHub visitors?'))return;
+    try{
+      await setDoc(doc(db,'siteInfo','announcement'),{text,at:serverTimestamp(),until:Timestamp.fromMillis(Date.now()+Number(element('announcement-duration').value)*86400000)});
+      status.textContent='Announcement published.';
+    }catch{status.textContent='Announcement could not be published.';}
+  });
   element('owner-history-button').addEventListener('click',() => {
     showOwnerView('history');
     void loadModerationHistory();
   });
   historyNext.addEventListener('click',() => loadModerationHistory(historyCursor));
+  for(const id of ['history-action','history-start'])element(id).addEventListener('change',()=>loadModerationHistory());
 
   async function showPlayer(entry) {
     const uid = activeUid;
@@ -378,10 +462,15 @@ export function connectProfile(onOwnerAccess) {
     player.textContent = 'Loading player…';
     try {
       await grantRead(uid,'view_player_stats');
+      async function playerAudit(cursor) {
+        const terms=[where('target','==',entry.id),orderBy('at','desc'),limit(25)];
+        if(cursor)terms.push(startAfter(cursor));
+        return getDocs(query(collection(db,'ownerAudit'),...terms));
+      }
       const [progress,moderation,historyResult] = await Promise.all([
         getDocFromServer(doc(db,'progress',entry.id)),
         getDocFromServer(doc(db,'accountStatus',entry.id)),
-        getDocs(query(collection(db,'ownerAudit'),where('target','==',entry.id),limit(25))),
+        playerAudit().catch(()=>getDocs(query(collection(db,'ownerAudit'),where('target','==',entry.id),limit(25)))),
       ]);
       if (version !== generation || selectedUid !== entry.id) return;
       const title = document.createElement('h3');
@@ -402,6 +491,17 @@ export function connectProfile(onOwnerAccess) {
       const timelineTitle = document.createElement('h4');
       timelineTitle.textContent = 'Player activity';
       const timeline = document.createElement('ul');
+      const older=document.createElement('button');
+      older.type='button';older.textContent='Older actions';older.hidden=historyResult.size<25;
+      let cursor=historyResult.docs.at(-1);
+      older.addEventListener('click',async()=>{
+        older.disabled=true;
+        try{await grantRead(uid,'view_player_stats');const result=await playerAudit(cursor);if(version!==generation||selectedUid!==entry.id)return;
+          for(const entry of result.docs){const item=document.createElement('li');item.textContent=entry.get('at')?.toDate().toLocaleString()+' · '+entry.get('action')+' · '+entry.get('reason');timeline.append(item);}
+          cursor=result.docs.at(-1);older.hidden=result.size<25;
+        }catch{older.textContent='Could not load older actions';}
+        finally{older.disabled=false;}
+      });
       const events = [
         ...(progress.get('journal') ?? []).map(run => ({at:run.at, text:gameNames[run.game] + ' · ' + (run.won ? 'Won' : 'Played') + ' · ' + run.score})),
         ...historyResult.docs.map(doc => ({at:doc.get('at')?.toMillis() ?? 0,text:doc.get('action') + ' · ' + doc.get('reason')})),
@@ -417,7 +517,11 @@ export function connectProfile(onOwnerAccess) {
         timeline.append(item);
       }
       summary.className = 'player-status' + (banned ? ' player-banned' : '');
-      player.replaceChildren(title,emailRow,summary,stats,timelineTitle,timeline);
+      const playerTabs=document.createElement('nav'); playerTabs.className='results-nav';
+      player.replaceChildren(title,emailRow,summary,playerTabs,stats,timelineTitle,timeline,older);
+      function selectPlayerPane(which){stats.hidden=which!=='Stats';timelineTitle.hidden=timeline.hidden=which!=='Activity';older.hidden=which!=='Activity'||historyResult.size<25;const form=player.querySelector('form'); if(form)form.hidden=which!=='Moderation';for(const tab of playerTabs.children)tab.setAttribute('aria-pressed',String(tab.textContent===which));}
+      for(const label of uid===entry.id?['Stats','Activity']:['Stats','Activity','Moderation']){const tab=document.createElement('button');tab.textContent=label;tab.type='button';tab.addEventListener('click',()=>selectPlayerPane(label));playerTabs.append(tab);}
+      selectPlayerPane('Stats');
       if (matchMedia('(max-width: 700px)').matches) player.focus();
       if (uid === entry.id) return;
       const form = document.createElement('form');
@@ -430,9 +534,11 @@ export function connectProfile(onOwnerAccess) {
       const duration = document.createElement('select');
       duration.setAttribute('aria-label','Ban duration');
       for (const [days,label] of [[0,'Permanent'],[1,'1 day'],[7,'7 days'],[30,'30 days']]) duration.add(new Option(label,String(days)));
-      duration.hidden = banned;
+      duration.hidden = banned && !end;
       form.append(duration);
-      for (const [action,label] of [[banned ? 'unban' : 'ban',banned ? end ? 'Unban early' : 'Unban player' : 'Ban player'],['reset','Reset game progress']]) {
+      const actions=[[banned?'unban':'ban',banned?end?'Unban early':'Unban player':'Ban player'],['reset','Reset game progress']];
+      if(banned&&end){actions.unshift(['ban','Extend temporary ban']);duration.value='1';}
+      for (const [action,label] of actions) {
         const button = document.createElement('button');
         button.value = action;
         button.textContent = label;
@@ -443,12 +549,14 @@ export function connectProfile(onOwnerAccess) {
         const action = event.submitter.value;
         if (version !== generation || selectedUid !== entry.id || !reason.value.trim()) return;
         const days = Number(duration.value);
-        const until = action === 'ban' && days ? Timestamp.fromMillis(Date.now()+days*86400000) : null;
+        const until = action === 'ban' && days ? Timestamp.fromMillis(Math.min(Date.now()+30*86400000,Math.max(Date.now(),banned ? end?.toMillis()??0 : 0)+days*86400000)) : null;
+        if(banned&&end&&action==='ban'&&!days)return;
         const targetName = entry.get('displayName') + ' (' + entry.get('email') + ') · ' + (banned ? 'Banned' : 'Active');
         const explanation = action === 'reset' ? 'Permanently erase saved scores, journal, milestones and activity. The player must sign in again.' :
           action === 'unban' ? 'Restore access to this player’s existing game progress.' :
           'Sign this player out and block account access ' + (until ? 'until ' + until.toDate().toLocaleString() : 'until you unban them') + '. Their progress is retained.';
         if (!window.confirm(targetName + '\n\n' + explanation)) return;
+        if(action==='reset'&&window.prompt('Type RESET to confirm this permanent progress reset.')!=='RESET')return;
         const buttons = form.querySelectorAll('button');
         buttons.forEach(button => { button.disabled = true; });
         try {
@@ -457,6 +565,7 @@ export function connectProfile(onOwnerAccess) {
           await runTransaction(db,async tx => {
             const path = doc(db,'accountStatus',entry.id);
             const current = await tx.get(path);
+            if(current.get('auditId')!==moderation.get('auditId'))throw Error('Account changed; reopen its profile.');
           tx.set(audit,{uid,action,target:entry.id,reason:reason.value.trim(),at:serverTimestamp(),...(until ? {until} : {})});
           tx.set(path,{
             banned:action === 'reset' ? current.get('banned') === true : action === 'ban',
@@ -480,6 +589,7 @@ export function connectProfile(onOwnerAccess) {
         }
       });
       player.append(form);
+      selectPlayerPane('Stats');
     } catch {
       if (version === generation && selectedUid === entry.id) player.textContent = 'Player details are unavailable.';
     }
@@ -520,12 +630,24 @@ export function connectProfile(onOwnerAccess) {
     try {
       let grantUntil = 0, hasMore = true;
       const entries = [];
+      if (!cursor) indexedField=undefined;
+      if (needle && !cursor) {
+        await grantRead(uid,'view_registered_players');
+        grantUntil=Date.now()+20000;
+        for(const field of (needle.includes('@')?['searchEmail','searchName']:['searchName','searchEmail'])) {
+          const indexed = await getDocs(query(collection(db,'privateProfiles'),where(field,'>=',needle),where(field,'<=',needle+'\uf8ff'),orderBy(field),limit(1)));
+          if(!valid())return;
+          if(!indexed.empty){indexedField=field;break;}
+        }
+      }
       while (valid() && hasMore && entries.length < 25) {
         if (Date.now() >= grantUntil) {
           await grantRead(uid,'view_registered_players');
           grantUntil = Date.now() + 20000;
         }
-        const constraints = cursor ? [startAfter(cursor),limit(25)] : [limit(25)];
+        const constraints = indexedField ? [where(indexedField,'>=',needle),where(indexedField,'<=',needle+'\uf8ff'),orderBy(indexedField)] : [];
+        if(cursor)constraints.push(startAfter(cursor));
+        constraints.push(limit(25));
         const snapshot = await getDocs(query(collection(db,'privateProfiles'),...constraints));
         if (!valid()) return;
         const matching = snapshot.docs.filter(entry =>
@@ -566,7 +688,40 @@ export function connectProfile(onOwnerAccess) {
   element('owner-search').addEventListener('input',changeDirectoryFilter);
   element('owner-filter').addEventListener('change',changeDirectoryFilter);
   load.addEventListener('click',() => {showOwnerView('players'); void readDirectory();});
-  owner.addEventListener('click',() => { if (owner.hidden) return; showOwnerView('players'); void readDirectory(); });
+  owner.addEventListener('click',() => { if (owner.hidden) return; showOwnerView('overview'); void loadOverview(); });
   next.addEventListener('click',() => readDirectory(page));
 
+}
+
+export function connectExtras() {
+  const element=id=>document.getElementById(id);
+  const announcement=element('announcement');
+  const announcementRef=doc(db,'siteInfo','announcement');
+  let expiration;
+  onSnapshot(announcementRef,snapshot=>{
+    clearTimeout(expiration);
+    const data=snapshot.data();
+    const remaining=(data?.until?.toMillis()??0)-Date.now();
+    announcement.hidden=remaining<=0;
+    announcement.textContent=remaining>0?data.text:'';
+    if(remaining>0)expiration=setTimeout(()=>{announcement.hidden=true;},remaining);
+  },()=>{announcement.hidden=true;});
+  const game=element('feedback-game');
+  for(const [id,label] of Object.entries(gameNames))game.add(new Option(label,id));
+  const form=element('feedback-form');
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const uid=auth.currentUser?.uid;
+    const text=element('feedback-text').value.trim();
+    const status=element('feedback-status');
+    if(!uid||text.length<5)return;
+    const submit=form.querySelector('button');
+    submit.disabled=true;
+    try {
+      await addDoc(collection(db,'feedback'),{uid,game:game.value,text,status:'new',at:serverTimestamp()});
+      form.reset();
+      status.textContent='Report sent.';
+    }catch{status.textContent='Could not send the report.';}
+    finally{submit.disabled=false;}
+  });
 }

@@ -1,17 +1,18 @@
 export const modes = {
+  blocks:{standard:'Standard'}, words:{daily:'Daily word'},
   snake: { standard:'Standard', relaxed:'Relaxed', expert:'Expert', obstacles:'Obstacle course', timed:'60-second challenge' },
-  tiles: { standard:'Standard' },
+  tiles: { standard:'Standard', compact:'Compact 3 × 3', large:'Large 5 × 5', daily:'Daily 2048' },
   cards: { standard:'Standard', daily:'Daily Solitaire' },
-  memory: { relaxed:'Relaxed · 6 pairs', standard:'Standard · 8 pairs', expert:'Expert · 12 pairs', versus:'Two players · Pass and play' },
+  memory: { relaxed:'Relaxed · 6 pairs', standard:'Standard · 8 pairs', expert:'Expert · 12 pairs', versus:'Two players · Pass and play', daily:'Daily Memory' },
 };
-export const gameNames = {snake:'Snake X',tiles:'2048',cards:'Solitaire',memory:'Memory Match'};
+export const gameNames = {snake:'Snake X',tiles:'2048',cards:'Solitaire',memory:'Memory Match',blocks:'Orbit Blocks',words:'Word Orbit'};
 
 export const milestones = [
   { title:'Ten orbs', detail:'Score 10 in Snake X.', test: best => best.snake >= 10 },
   { title:'Merge master', detail:'Reach the 2048 tile.', test: (best,stats) => stats.tiles_standard?.wins > 0 },
   { title:'Clean sweep', detail:'Clear a Solitaire deal.', test: best => best.cards >= 52 },
   { title:'Sharp memory', detail:'Finish Standard Memory Match in 12 turns or fewer.', test: best => best.memory > 0 && best.memory <= 12 },
-  { title:'Arcade explorer', detail:'Play all four games.', test: (best,stats) => Object.keys(gameNames).every(game =>
+  { title:'Arcade explorer', detail:'Play the four original arcade games.', test: (best,stats) => ['snake','tiles','cards','memory'].every(game =>
     game in best || Object.keys(stats).some(key => key.startsWith(game + '_'))) },
 ];
 

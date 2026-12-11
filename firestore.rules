@@ -19,12 +19,13 @@ service cloud.firestore {
       return data.keys().hasOnly(['best','stats','journal','activity','drafts','activityZone']) && data.best is map
         && (!('stats' in data) || (data.stats is map && data.stats.keys().hasOnly([
           'snake_standard','snake_relaxed','snake_expert','snake_obstacles','snake_timed',
-          'tiles_standard','cards_standard','cards_daily','memory_standard','memory_relaxed','memory_expert','memory_versus'])))
+          'tiles_standard','tiles_compact','tiles_large','tiles_daily','cards_standard','cards_daily','memory_standard','memory_relaxed','memory_expert','memory_versus','memory_daily','blocks_standard','words_daily'])))
         && (!('journal' in data) || (data.journal is list && data.journal.size() <= 200))
-        && data.best.keys().hasOnly(['snake','tiles','cards','memory'])
+        && data.best.keys().hasOnly(['snake','tiles','cards','memory','blocks'])
         && (!('activity' in data) || (data.activity is map && data.activity.size() <= 30))
-        && (!('drafts' in data) || (data.drafts is map && data.drafts.keys().hasOnly(['cards','tiles'])))
+        && (!('drafts' in data) || (data.drafts is map && data.drafts.keys().hasOnly(['cards','tiles','words'])))
         && (!('activityZone' in data) || (data.activityZone is string && data.activityZone.size() <= 80))
+        && inRange(data.best,'blocks',0,100000000)
         && inRange(data.best,'snake',0,253)
         && inRange(data.best,'tiles',0,100000000)
         && inRange(data.best,'cards',0,52)
@@ -38,6 +39,25 @@ service cloud.firestore {
       let access = get(/databases/$(database)/documents/ownerAccess/$(request.auth.uid));
       return access.data.at + duration.value(30,'s') >= request.time;
     }
+    match /siteInfo/announcement {
+      allow get: if resource.data.until > request.time;
+      allow create, update: if owner() && request.resource.data.keys().hasOnly(['text','until','at']) &&
+        request.resource.data.text is string && request.resource.data.text.size() > 0 &&
+        request.resource.data.text.size() <= 240 && request.resource.data.at == request.time &&
+        request.resource.data.until > request.time && request.resource.data.until <= request.time + duration.value(8,'d');
+    }
+    match /feedback/{id} {
+      allow create: if request.auth != null && activePlayer(request.auth.uid) &&
+        request.resource.data.keys().hasOnly(['uid','game','text','status','at']) &&
+        request.resource.data.uid == request.auth.uid && request.resource.data.status == 'new' &&
+        request.resource.data.game in ['','snake','tiles','cards','memory','words','blocks'] &&
+        request.resource.data.text is string && request.resource.data.text.size() >= 5 &&
+        request.resource.data.text.size() <= 500 && request.resource.data.at == request.time;
+      allow list: if owner() && recentAudit() && request.query.limit <= 25;
+      allow update: if owner() && recentAudit() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+        request.resource.data.status in ['new','review','resolved'];
+    }
     match /privateConfig/owner {
       allow get: if request.auth != null && googleUser(request.auth.uid) && resource.data.uid == request.auth.uid;
     }
@@ -45,11 +65,13 @@ service cloud.firestore {
       allow get: if activePlayer(uid);
       allow list: if request.query.limit <= 25 && owner() && recentAudit();
       allow create, update: if activePlayer(uid) &&
-        request.resource.data.keys().hasOnly(['email','displayName','lastSeen']) &&
+        request.resource.data.keys().hasOnly(['email','displayName','lastSeen','searchName','searchEmail']) &&
         request.resource.data.email == request.auth.token.email &&
         request.resource.data.displayName is string &&
         request.resource.data.displayName.size() > 0 &&
         request.resource.data.displayName.size() <= 32 &&
+        (!('searchName' in request.resource.data) || request.resource.data.searchName == request.resource.data.displayName.lower()) &&
+        (!('searchEmail' in request.resource.data) || request.resource.data.searchEmail == request.auth.token.email.lower()) &&
         request.resource.data.lastSeen == request.time;
     }
     match /ownerAudit/{auditId} {
@@ -77,6 +99,7 @@ service cloud.firestore {
         request.resource.data.at == request.time;
     }
     match /accountStatus/{uid} {
+      allow list: if request.query.limit <= 25 && owner() && recentAudit();
       function audit() {
         return getAfter(/databases/$(database)/documents/ownerAudit/$(request.resource.data.auditId)).data;
       }

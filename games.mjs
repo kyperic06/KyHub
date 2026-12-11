@@ -10,11 +10,12 @@ export function shuffle(values, random = Math.random) {
 export function slide(board, direction) {
   const vertical = direction === 'up' || direction === 'down';
   const reverse = direction === 'right' || direction === 'down';
-  const next = Array(16).fill(0);
+  const size = Math.sqrt(board.length);
+  const next = Array(board.length).fill(0);
   let points = 0;
   const motions = [];
-  for (let row = 0; row < 4; row++) {
-    const ids = Array.from({length:4}, (_, i) => vertical ? i * 4 + row : row * 4 + i);
+  for (let row = 0; row < size; row++) {
+    const ids = Array.from({length:size}, (_, i) => vertical ? i * size + row : row * size + i);
     if (reverse) ids.reverse();
     const values = ids.filter(i => board[i]);
     const merged = [];

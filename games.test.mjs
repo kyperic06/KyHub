@@ -95,3 +95,29 @@ test('Solitaire checkpoints serialize nested piles and preserve Undo history', a
   assert.deepEqual(decodeDraft(encoded),draft);
   assert.deepEqual(encodeDraft({game:'tiles',state:{board:[0,2]}}),{game:'tiles',state:{board:[0,2]}});
 });
+
+test('word grading limits duplicate letters to positions available',async()=>{
+  const {gradeGuess,dailyWord}=await import('./puzzles.mjs');
+  assert.deepEqual(gradeGuess('alley','apple'),['correct','present','absent','present','absent']);
+  assert.equal(dailyWord('2026-12-12').length,5);
+});
+test('falling blocks use seven shapes, hold once, clear rows, and score',async()=>{
+  const {newBlocks,moveBlocks}=await import('./puzzles.mjs');
+  const state=newBlocks();
+  assert.equal(new Set([state.piece.type,...state.queue.slice(0,6)]).size,7);
+  assert.equal(moveBlocks(state,'hold'),true);
+  assert.equal(moveBlocks(state,'hold'),false);
+  state.board[19]=['I','I','I','','','','','I','I','I'];
+  state.piece={type:'I',x:3,y:1,rotation:1};
+  moveBlocks(state,'drop');
+  assert.equal(state.lines,1);
+  assert.ok(state.score>=100);
+});
+test('2048 works on compact and large boards',()=>{
+  for(const size of [3,5]){
+    const board=[2,2,...Array(size*size-2).fill(0)];
+    const shifted=slide(board,'left');
+    assert.equal(shifted.board.length,size*size);
+    assert.equal(shifted.board[0],4);
+  }
+});

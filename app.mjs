@@ -1,11 +1,14 @@
-import {modes,dailySolitaire,gameNames,decodeDraft} from './arcade.mjs?v=13';
-import {directions, shuffle, slide, spawn, snakeStep, deal, seededRandom, suits, solitaireMove, drawCard} from './games.mjs?v=13';
+import {newBlocks,moveBlocks,blockCells,landing,gradeGuess,dailyWord,wordAnswers} from './puzzles.mjs?v=14';
+import {modes,dailySolitaire,gameNames,decodeDraft,addRun,milestones} from './arcade.mjs?v=14';
+import {directions, shuffle, slide, spawn, snakeStep, deal, seededRandom, suits, solitaireMove, drawCard} from './games.mjs?v=14';
 
 const byId = id => document.getElementById(id);
 const board = byId('board');
 const controls = byId('controls');
 const status = byId('status');
 const games = {
+  blocks:{title:'Orbit Blocks',symbol:'▦',description:'Stack falling shapes and clear rows.'},
+  words:{title:'Word Orbit',symbol:'Aa',description:'Solve the daily five-letter puzzle.'},
   snake: { title:'Snake X', symbol:'●', description:'Collect energy and grow.', help:'Use arrow keys, swipe the board, or tap a direction.' },
   tiles: { title:'2048', symbol:'▦', description:'Slide and merge matching tiles.', help:'Swipe, use arrow keys or tap a direction to merge matching tiles.' },
   cards: { title:'Solitaire', symbol:'♠', description:'Build four foundations.', help:'Draw one card at a time. Select a card or stack, then select its destination. Build down in alternating colours or up by suit on the foundations.' },
@@ -18,15 +21,17 @@ const pending = new Map();
 const modeSelect = byId('mode');
 const abbreviateTime = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
 const obstacles = new Set([37,38,39,40,66,82,98,157,173,189,215,216,217,218]);
-const symbols = ['☀','☾','✦','♆','◇','✹','☄','◉','♜','❖','✿','§'];
+const symbolSets = {planets:['☀','☾','✦','♆','◇','✹','☄','◉','♜','❖','✿','§'],shapes:['●','▲','■','◆','✦','⬢','⬟','◈','✿','✚','☰','⊕'],animals:['🦊','🐸','🐱','🐼','🐝','🦉','🐳','🦋','🦁','🐙','🐢','🐨']};
 const explanations = {
+  blocks:'Move and rotate falling shapes to fill rows. Up rotates, Space drops, C holds, and P pauses. On touch screens use the buttons below the board.',
+  words:'Guess the five-letter word in six tries. Green means correct position, yellow means elsewhere, and grey means no match. Repeated letters are counted separately.',
   snake:'Steer with swipes, arrows, or the direction pad. Collect energy orbs to grow. Hitting a wall, obstacle, or your own body ends the run.',
   tiles:'Swipe or use the arrows to slide all tiles. Matching tiles merge once per move. Reach 2048 and keep playing until no moves remain.',
   cards:'Draw cards from the stock. Stack cards in descending order with alternating colours. Move each suit to its foundation from ace to king. Use Hint for a legal move or Undo to take back your last move.',
   memory:'Flip two cards. Matches stay visible. Find every pair. In Two players mode, pass the device after a miss. A match earns a point and another turn.',
 };
 
-const preferences = {sound:false,haptics:false,largeCards:false,highContrast:false};
+const preferences = {sound:false,haptics:false,largeCards:false,highContrast:false,theme:'space',memory:'planets',favorite:'',reduced:false};
 try {
   if (localStorage.getItem('kyhub-feedback') === 'on') preferences.sound = preferences.haptics = true;
   Object.assign(preferences,JSON.parse(localStorage.getItem('kyhub-preferences')) ?? {});
@@ -54,7 +59,7 @@ function playFeedback(pitch) {
 }
 for (const [id,key,attribute] of [
   ['sound-setting','sound'],['haptics-setting','haptics'],['large-cards','largeCards','large-cards'],
-  ['high-contrast','highContrast','high-contrast'],
+  ['high-contrast','highContrast','high-contrast'],['reduced-setting','reduced','reduced-effects'],
 ]) {
   const input = byId(id);
   input.checked = Boolean(preferences[key]);
@@ -67,6 +72,33 @@ for (const [id,key,attribute] of [
     if (key === 'sound' || key === 'haptics') playFeedback(550);
   });
 }
+
+for(const [id,key] of [['theme-setting','theme'],['memory-setting','memory'],['favorite-setting','favorite']]) {
+  const select=byId(id);
+  if(key==='favorite') for(const [game,title] of Object.entries(gameNames)) for(const [mode,label] of Object.entries(modes[game])) {
+    select.add(new Option(title+' · '+label,game+'_'+mode));
+  }
+  select.value=preferences[key];
+  select.addEventListener('change',()=>{
+    preferences[key]=select.value;
+    try{localStorage.setItem('kyhub-preferences',JSON.stringify(preferences));}catch{}
+    refreshDisplayPreferences();
+  });
+}
+function refreshDisplayPreferences() {
+  document.documentElement.dataset.theme=preferences.theme;
+  const [key,mode]=preferences.favorite.split('_');
+  const favorite=byId('favorite-game');
+  favorite.hidden=!modes[key]?.[mode]||!accountUid;
+  if(favorite.hidden)return;
+  favorite.textContent='★ '+gameNames[key]+' · '+modes[key][mode];
+  favorite.onclick=()=>{
+    if(mode==='daily'&&key!=='words'){const {day,seed}=dailySolitaire();start(key,mode,seed,null,day);}
+    else if(mode==='standard') openGame(key);
+    else start(key,mode);
+  };
+}
+refreshDisplayPreferences();
 
 function button(label, action, classes = '') {
   const element = document.createElement('button');
@@ -100,7 +132,7 @@ function updateScore(value, save = true) {
       if (round === active) active.submittedBest = undefined;
     });
   }
-  byId('score').textContent = (game === 'memory' ? 'Turns ' : game === 'cards' ? 'Foundation cards ' : 'Score ') + score;
+  byId('score').textContent = (game === 'memory' || game === 'words' ? 'Turns ' : game === 'cards' ? 'Foundation cards ' : 'Score ') + score;
   const mode = round?.mode ?? 'standard';
   const best = mode === 'standard' ? accountRecords?.best?.[game] : accountRecords?.stats?.[game + '_' + mode]?.best;
   byId('best').textContent = 'Best ' + (best ?? '—');
@@ -138,21 +170,29 @@ async function flushSaves() {
   saving = true;
   try {
     while (uid === accountUid && outbox(uid).length) {
-      const item = outbox(uid)[0];
+      const item = outbox(uid).find(entry=>!entry.blocked);
+      if(!item) break;
       const at = item.run?.at ?? item.draft.updatedAt;
       if (at <= resetAt) {
         keepOutbox(uid,outbox(uid).filter(entry => entry !== item));
         continue;
       }
-      const result = item.run ? await cloud.saveRun(item.run,uid,item.draft) : await cloud.saveDraft(item.draft,uid);
+      let result;
+      try { result = item.run ? await cloud.saveRun(item.run,uid,item.draft) : await cloud.saveDraft(item.draft,uid); }
+      catch(error) {
+        if(!['invalid-argument','permission-denied','failed-precondition'].includes(error?.code)) throw error;
+        item.blocked=true; keepOutbox(uid,outbox(uid)); continue;
+      }
       keepOutbox(uid,outbox(uid).filter(entry => entry !== item));
       if (item.run?.finished && round?.id === item.run.id) {
         byId('recap-save').textContent = result ? 'New personal best · Saved' : 'Saved to your arcade journal';
       }
     }
     if (uid === accountUid) {
-      byId('retry-save').hidden = true;
-      byId('retry-progress').hidden = true;
+      const blocked=outbox(uid).some(item=>item.blocked);
+      byId('retry-save').hidden = !blocked;
+      byId('retry-progress').hidden = !blocked;
+      if(blocked) byId('account-status').textContent='Some saves need attention. Your other progress can still sync.';
     }
   } catch (error) {
     console.warn('Progress sync failed',error?.code ?? 'unknown');
@@ -178,7 +218,7 @@ function findDraft(key) {
   return draft?.state && draft.updatedAt > resetAt ? draft : null;
 }
 function renderContinue() {
-  const draft = ['cards','tiles'].map(findDraft).filter(Boolean).sort((a,b) => b.updatedAt-a.updatedAt)[0];
+  const [draft,other] = ['cards','tiles'].map(findDraft).filter(Boolean).sort((a,b) => b.updatedAt-a.updatedAt);
   byId('continue-panel').hidden = !draft;
   if (!draft) return;
   const local = outbox(accountUid).some(item => item.draft?.id === draft.id && item.draft.updatedAt >= draft.updatedAt);
@@ -186,6 +226,8 @@ function renderContinue() {
   byId('continue-detail').textContent = (draft.game === 'cards' ? draft.state.moves + ' moves' : 'Score ' + draft.score) +
     ' · ' + (local ? 'Sync pending' : 'Saved ' + new Date(draft.updatedAt).toLocaleString());
   byId('continue-game').onclick = () => start(draft.game,'standard',draft.seed,draft);
+  const alternate=byId('other-save'); alternate.hidden=!other;
+  if(other){alternate.textContent='Resume '+gameNames[other.game];alternate.onclick=()=>start(other.game,'standard',other.seed,other);}
 }
 function checkpoint() {
   if (!round?.played || ended || round.mode !== 'standard' || !resumable(game) || round.uid !== accountUid || !accountUid) return;
@@ -218,13 +260,21 @@ function openGame(key) {
   dialog.showModal();
 }
 
+function milestonesEarned(run) {
+  const old=accountRecords??{};
+  const updated=addRun(old,run);
+  const earned=milestones.find(milestone=>!milestone.test(old.best??{},old.stats??{})&&
+    milestone.test(updated.best??{},updated.stats??{}));
+  return earned?'Milestone unlocked: '+earned.title:'';
+}
+
 function recordRound(finished) {
   if (!round?.played || round.recorded) return;
   const completed = round;
   completed.recorded = true;
   const elapsed = Math.max(0,Math.round((performance.now() - completed.startedAt) / 1000));
   const versus = game === 'memory' && completed.mode === 'versus';
-  const won = game === 'memory' ? versus ? finished && state.playerScores[0] > state.playerScores[1] : state.matched.size === state.deck.length :
+  const won = game === 'words' ? state.won : game === 'memory' ? versus ? finished && state.playerScores[0] > state.playerScores[1] : state.matched.size === state.deck.length :
     game === 'cards' ? score === 52 : game === 'tiles' ? Boolean(state.reached) : Boolean(state.cleared);
   const run = { id:completed.id, game, mode:completed.mode, score:versus ? state.playerScores[0] : score,
     won, finished, at:Date.now(), elapsed };
@@ -232,15 +282,17 @@ function recordRound(finished) {
   if (completed.dailyDay) run.dailyDay = completed.dailyDay;
   if (versus) run.opponent = state.playerScores[1];
   const detail = versus ? 'Player 1 ' + run.score + ' · Player 2 ' + run.opponent
-    : run.score + (game === 'memory' ? ' turns' : game === 'cards' ? ' foundation cards' : ' points');
+    : game === 'words' ? (won ? 'Solved in ' + run.score + ' / 6' : 'The word was ' + state.answer.toUpperCase()) : run.score + (game === 'memory' ? ' turns' : game === 'cards' ? ' foundation cards' : ' points');
   if (finished) {
     byId('recap').hidden = false;
     byId('recap-result').textContent = detail + ' · ' + abbreviateTime(elapsed) + (run.moves == null ? '' : ' · ' + run.moves + ' moves');
     byId('recap-save').textContent = 'Saving round…';
+    const earned = milestonesEarned(run);
+    if(earned)byId('recap-result').textContent += ' · '+earned;
   }
   if (!completed.uid || completed.uid !== accountUid || !cloud) return;
   if (finished) byId('recap-save').textContent = 'Saving round…';
-  const draft = completed.mode === 'standard' && resumable(game) ? {game,clearId:completed.id,updatedAt:Date.now()} : null;
+  const draft = game === 'words' ? wordDraft() : completed.mode === 'standard' && resumable(game) ? {game,clearId:completed.id,updatedAt:Date.now()} : null;
   queueSave({run,...(draft ? {draft} : {})},completed.uid,true);
 }
 
@@ -296,7 +348,7 @@ function countdown() {
 }
 
 function animateTiles(previous,next) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (preferences.reduced || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const destinations = board.querySelectorAll('.tile-grid .cell');
   const bounds = board.getBoundingClientRect();
   for (const {from,to} of next.motions) {
@@ -329,7 +381,7 @@ function directional(direction) {
     if (next.changed) {
       const previous = [...board.querySelectorAll('.tile-grid .cell')].map(element => ({element,rect:element.getBoundingClientRect()}));
       round.played = true;
-      state.board = spawn(next.board);
+      state.board = spawn(next.board,state.random);
       state.merged = next.points > 0;
       updateScore(score + next.points);
       render();
@@ -494,6 +546,8 @@ function addCard(parent, card, target, fallback, action) {
 function render() {
   board.replaceChildren();
   const milestone = byId('milestone');
+  if (game === 'blocks') { milestone.textContent = 'Lines ' + state.lines + ' · Level ' + state.level; drawBlocks(); return; }
+  if (game === 'words') { milestone.textContent = round.dailyDay; drawWords(); return; }
   milestone.textContent = game === 'tiles' ? 'Highest tile ' + Math.max(...state.board) :
     game === 'memory' ? round.mode === 'versus' ? 'Player ' + (state.turn + 1) + ' · ' + state.playerScores.join(' : ') : 'Pairs ' + state.matched.size / 2 + ' / ' + state.deck.length / 2 :
     game === 'cards' ? 'Moves ' + state.moves + ' · Deck ' + state.stock.length :
@@ -509,7 +563,7 @@ function render() {
     }
   }
   if (game === 'tiles') {
-    const area = grid(4,state.merged ? 'tile-grid merged' : 'tile-grid');
+    const area = grid(Math.sqrt(state.board.length),state.merged ? 'tile-grid merged' : 'tile-grid');
     state.board.forEach(value => {
       const tile = cell(area,value || '',value ? 'number' : '');
       if (value) tile.dataset.value = value;
@@ -558,6 +612,8 @@ function render() {
 }
 function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32Array(1))[0], draft = null, dailyDay = null) {
   if (!accountUid) return;
+  if (key === 'words' && !byId('play').hidden && game === 'words') return;
+  if (key === 'words') { const daily = dailySolitaire(); mode='daily'; dailyDay=daily.day; draft=findWordDraft(daily.day); }
   if (!byId('play').hidden) recordRound(false);
   unlockAudio();
   clearInterval(timer);
@@ -568,7 +624,9 @@ function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32A
     startedAt:performance.now() - (draft?.elapsed ?? 0)*1000};
   byId('recap').hidden = true;
   byId('replay').hidden = key !== 'cards';
-  const modeChoices = key === 'cards' ? { [mode]:modes.cards[mode] } : modes[key];
+  byId('restart').hidden = key === 'words';
+  byId('recap-again').hidden = key === 'words';
+  const modeChoices = ['cards','words'].includes(key) ? { [mode]:modes[key][mode] } : modes[key];
   modeSelect.replaceChildren(...Object.entries(modeChoices).map(([id,label]) => new Option(label,id,id === mode,id === mode)));
   byId('mode-label').hidden = modeSelect.options.length < 2;
   ended = false;
@@ -576,7 +634,7 @@ function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32A
   board.className = 'board-' + key;
   board.classList.toggle('swipe',Boolean(moveDirection));
   showScreen('play');
-  byId('game-title').textContent = mode === 'daily' ? 'Daily Solitaire' : games[key].title;
+  byId('game-title').textContent = mode === 'daily' && key !== 'words' ? modes[key].daily : games[key].title;
   byId('help').textContent = explanations[key];
   status.textContent = '';
   controls.replaceChildren();
@@ -601,18 +659,33 @@ function start(key, mode = 'standard', seed = crypto.getRandomValues(new Uint32A
     }, 'primary');
     controls.append(pause);
   }
-  if (key === 'tiles') state = draft?.state ?? {board:spawn(spawn(Array(16).fill(0)))};
+  if (key === 'tiles') {
+    const size = mode === 'compact' ? 3 : mode === 'large' ? 5 : 4;
+    const random = mode === 'daily' ? seededRandom(seed) : Math.random;
+    state = {...(draft?.state ?? {board:spawn(spawn(Array(size ** 2).fill(0),random),random)}),random};
+  }
   if (key === 'cards') {
     state = {...(draft?.state ?? {...deal(seededRandom(seed)),moves:0}),history:structuredClone(draft?.state?.history ?? [])};
     controls.append(button('Hint',hintCard),button('Undo',undoCard));
   }
   if (key === 'memory') {
-    const selected = symbols.slice(0,mode === 'relaxed' ? 6 : mode === 'expert' ? 12 : 8);
-    state = {deck:shuffle([...selected,...selected]),open:[],matched:new Set(),locked:false,turn:0,playerScores:[0,0]};
+    const selected = (symbolSets[mode === 'daily' ? 'planets' : preferences.memory] ?? symbolSets.planets).slice(0,mode === 'relaxed' ? 6 : mode === 'expert' ? 12 : 8);
+    state = {deck:shuffle([...selected,...selected],mode === 'daily' ? seededRandom(seed) : Math.random),open:[],matched:new Set(),locked:false,turn:0,playerScores:[0,0]};
+  }
+  if (key === 'blocks') {
+    state = newBlocks();
+    controls.append(button('←',()=>blockAction('left')),button('↓',()=>blockAction('down')),button('→',()=>blockAction('right')),
+      button('Rotate',()=>blockAction('rotate')),button('Drop',()=>blockAction('drop')),button('Hold',()=>blockAction('hold')),button('Start',toggleBlocks,'block-toggle'));
+  }
+  if (key === 'words') {
+    state = {answer:dailyWord(dailyDay),guesses:draft?.state?.guesses ?? [],typed:'',won:Boolean(draft?.state?.won),loading:false};
+    ended = state.won || state.guesses.length === 6;
+    if (ended) status.textContent = state.won ? 'Daily word solved!' : 'The word was ' + state.answer.toUpperCase();
+    void loadDictionary();
   }
   updateScore(draft?.score ?? 0,false);
   render();
-  byId('back').focus();
+  if(key==='words'){board.tabIndex=-1;board.focus();}else byId('back').focus();
 }
 for (const [key,{title,symbol,description}] of Object.entries(games)) {
   const tile = button('', () => openGame(key), 'game game-' + key);
@@ -629,17 +702,21 @@ for (const [key,{title,symbol,description}] of Object.entries(games)) {
   byId('games').append(tile);
 }
 byId('show-help').addEventListener('click', () => {
+  if (game === 'blocks' && timer) toggleBlocks();
   if (game === 'snake' && timer && !ended) controls.querySelector('.primary')?.click();
   byId('how-to').showModal();
 });
-modeSelect.addEventListener('change',() => start(game,modeSelect.value));
+modeSelect.addEventListener('change',() => { const {day,seed}=dailySolitaire();
+  if(modeSelect.value==='daily') start(game,'daily',seed,null,day); else start(game,modeSelect.value); });
 byId('restart').addEventListener('click', () => round.mode === 'daily' ? start(game,'daily',round.seed,null,round.dailyDay) : start(game,round.mode));
-function showScreen(screen) {
+function showScreen(screen,updateHistory=true) {
   for (const id of ['lobby','profile','results','owner-panel','play']) byId(id).hidden = id !== screen;
+  if(updateHistory&&screen!=='play') {const path=screen==='lobby'?'#arcade':'#'+screen; if(location.hash!==path) history.pushState(null,'',path);}
 }
 function leavePlay() {
   if (byId('play').hidden) return;
-  if (round.mode === 'standard' && resumable(game) && round.uid && round.uid === accountUid) checkpoint();
+  if (game === 'words') { if (!ended) persistWord(); }
+  else if (round.mode === 'standard' && resumable(game) && round.uid && round.uid === accountUid) checkpoint();
   else recordRound(false);
   clearTimeout(timer);
   timer = undefined;
@@ -658,6 +735,11 @@ byId('daily-game').addEventListener('click',() => {
   const {day,seed} = dailySolitaire();
   start('cards','daily',seed,null,day);
 });
+byId('rotating-daily').addEventListener('click',() => {
+  const {day,seed}=dailySolitaire(); start(seed%2?'memory':'tiles','daily',seed,null,day);
+});
+byId('recap-again').addEventListener('click',()=>byId('restart').click());
+byId('recap-results').addEventListener('click',()=>navigate('results'));
 byId('results-nav').addEventListener('click',() => { if (accountUid) navigate('results'); });
 byId('game-settings').addEventListener('click',() => { if (accountUid) navigate('profile'); });
 for (const tab of document.querySelectorAll('[data-results]')) tab.addEventListener('click',() => {
@@ -667,15 +749,44 @@ for (const tab of document.querySelectorAll('[data-results]')) tab.addEventListe
 byId('profile-nav').addEventListener('click',() => { if (accountUid) navigate('profile'); });
 byId('owner-nav').addEventListener('click',() => { if (ownerAllowed) navigate('owner-panel'); });
 byId('replay').addEventListener('click',() => start('cards',round.mode,round.seed,null,round.dailyDay));
-byId('retry-save').addEventListener('click',flushSaves);
-byId('retry-progress').addEventListener('click',flushSaves);
+function retryProgress() {
+  if(!accountUid) return;
+  const entries=outbox(accountUid);
+  for(const entry of entries) delete entry.blocked;
+  keepOutbox(accountUid,entries);
+  void flushSaves();
+}
+byId('retry-save').addEventListener('click',retryProgress);
+byId('retry-progress').addEventListener('click',retryProgress);
+window.addEventListener('hashchange',()=>{
+  const screen=location.hash.slice(1);
+  if(screen==='owner-panel'&&ownerAllowed) {leavePlay();showScreen(screen,false);return;}
+  if(accountUid&&['results','profile'].includes(screen)){leavePlay();showScreen(screen,false);return;}
+  if(screen==='arcade'||!screen){leavePlay();showScreen('lobby',false);}
+});
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden||byId('play').hidden||!timer)return;
+  if(game==='snake')controls.querySelector('.primary')?.click();
+  if(game==='blocks')toggleBlocks();
+});
 window.addEventListener('online',flushSaves);
 window.addEventListener('pagehide',() => {
   if (byId('play').hidden) return;
-  if (resumable(game) && round.mode === 'standard') checkpoint();
+  if (game === 'words') { if (!ended) persistWord(); }
+  else if (resumable(game) && round.mode === 'standard') checkpoint();
   else recordRound(false);
 });
 document.addEventListener('keydown', event => {
+  if (!byId('play').hidden && !byId('how-to').open && event.target !== modeSelect) {
+    if (game === 'blocks') {
+      const key = {ArrowLeft:'left',ArrowRight:'right',ArrowDown:'down',ArrowUp:'rotate',' ':'drop',z:'rotateBack',c:'hold',p:'pause'}[event.key];
+      if (key) {event.preventDefault(); if(key==='pause') toggleBlocks(); else blockAction(key);}
+      return;
+    }
+    if (game === 'words' && (event.key === 'Backspace' || /^[a-z]$/i.test(event.key) || (event.key === 'Enter' && !event.target.closest?.('button')))) {
+      event.preventDefault(); void enterWord(event.key); return;
+    }
+  }
   const direction = event.key.startsWith('Arrow') ? event.key.slice(5).toLowerCase() : null;
   if (!direction || !moveDirection || byId('how-to').open || event.target === modeSelect) return;
   event.preventDefault();
@@ -698,7 +809,7 @@ board.addEventListener('pointerup', event => {
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed',error));
 
-import('./cloud.mjs?v=13').then(module => {
+import('./cloud.mjs?v=14').then(module => {
   cloud = module;
   const account = byId('account');
   account.hidden = false;
@@ -706,10 +817,18 @@ import('./cloud.mjs?v=13').then(module => {
     const changed = uid !== accountUid;
     accountRecords = progress;
     accountUid = uid;
+    refreshDisplayPreferences();
+    if(changed&&uid&&['#results','#profile'].includes(location.hash))showScreen(location.hash.slice(1),false);
     resetAt = lastReset;
     byId('profile-nav').hidden = !uid;
     byId('results-nav').hidden = !uid;
     byId('daily-game').hidden = !uid;
+    byId('rotating-daily').hidden = !uid;
+    const today = dailySolitaire();
+    const daily = progress?.journal?.filter(run=>run.dailyDay===today.day) ?? [];
+    const badge = game => daily.some(run=>run.game===game&&run.finished&&run.won) ? ' · Cleared' : daily.some(run=>run.game===game) ? ' · Attempted' : ' · New';
+    byId('daily-game').textContent = 'Daily Solitaire' + badge('cards');
+    byId('rotating-daily').textContent = (today.seed%2 ? 'Daily Memory' : 'Daily 2048') + badge(today.seed%2 ? 'memory' : 'tiles');
     renderContinue();
     byId('retry-progress').hidden = !uid || !outbox(uid).length;
     for (const tile of document.querySelectorAll('.game')) tile.setAttribute('aria-disabled',String(!uid));
@@ -717,9 +836,140 @@ import('./cloud.mjs?v=13').then(module => {
     if (uid && changed) void flushSaves();
     if (game !== undefined && !byId('play').hidden) updateScore(score,false);
   });
+  cloud.connectExtras();
   cloud.connectProfile(allowed => {
     ownerAllowed = allowed;
+    if(allowed&&location.hash==='#owner-panel')showScreen('owner-panel',false);
     byId('owner-nav').hidden = !allowed;
     if (!allowed && !byId('owner-panel').hidden) navigate('lobby');
   });
 }).catch(() => { byId('account-status').textContent = 'Sign-in is unavailable. Reconnect to play.'; });
+
+function toggleBlocks() {
+  if (ended) return;
+  const control = controls.querySelector('.block-toggle');
+  if (timer) {
+    clearTimeout(timer); timer=undefined;
+    control.textContent='Resume';
+    status.textContent='Paused';
+    return;
+  }
+  control.textContent='Pause';
+  status.textContent='';
+  round.played=true;
+  timer=setTimeout(blockTick,Math.max(85,800*(.83**(state.level-1))));
+}
+function blockTick() {
+  timer=undefined;
+  blockAction('tick',true);
+  if(!ended) timer=setTimeout(blockTick,Math.max(85,800*(.83**(state.level-1))));
+}
+function blockAction(action,tick=false) {
+  if(ended||(!timer&&!tick)) return;
+  if(!moveBlocks(state,action)) return;
+  updateScore(state.score);
+  if(state.over) finish('Stack reached the top');
+  render();
+}
+function miniBlock(type,label) {
+  const section=document.createElement('div');
+  section.className='block-preview';
+  section.textContent=label;
+  if(!type)return section;
+  const preview=document.createElement('div');
+  preview.className='mini-block';
+  const cells=new Set(blockCells({type,x:0,y:0,rotation:0}).map(([x,y])=>y*4+x));
+  for(let i=0;i<16;i++) cell(preview,'',cells.has(i)?'cube cube-'+type:'cube empty');
+  section.append(preview);
+  return section;
+}
+function drawBlocks() {
+  const layout=document.createElement('div');
+  layout.className='block-layout';
+  const field=document.createElement('div');
+  field.className='block-field';
+  const live=new Set(blockCells(state.piece).map(([x,y])=>y*10+x));
+  const shadow=new Set(blockCells(landing(state)).map(([x,y])=>y*10+x));
+  for(let i=0;i<200;i++) {
+    const type=live.has(i)?state.piece.type:state.board[Math.floor(i/10)][i%10];
+    cell(field,'',type?'cube cube-'+type:shadow.has(i)?'cube ghost ghost-'+state.piece.type:'cube empty');
+  }
+  const side=document.createElement('aside');
+  side.append(miniBlock(state.queue[0],'Next'),miniBlock(state.held,'Hold'));
+  layout.append(field,side);
+  board.append(layout);
+}
+
+let dictionaryPromise;
+function loadDictionary() {
+  dictionaryPromise ??= fetch('./words.txt?v=14').then(response=>{
+    if(!response.ok) throw Error('Word list unavailable');
+    return response.text();
+  }).then(text=>new Set([...wordAnswers,...text.split(/\s+/)]),()=>{
+    dictionaryPromise=undefined;
+    return null;
+  });
+  return dictionaryPromise;
+}
+function findWordDraft(day) {
+  const local=outbox(accountUid).filter(item=>item.draft?.game==='words').at(-1)?.draft;
+  const remote=accountRecords?.drafts?.words;
+  const draft=(local?.updatedAt??0)>(remote?.updatedAt??0)?local:remote;
+  return draft?.day===day&&draft.updatedAt>resetAt?draft:null;
+}
+function wordDraft() {
+  return {game:'words',id:round.id,day:round.dailyDay,score,updatedAt:Date.now(),state:{guesses:state.guesses.slice(),won:state.won}};
+}
+function persistWord() {
+  if(round.played && round.uid===accountUid) queueSave({draft:wordDraft()},round.uid,true);
+}
+async function enterWord(key) {
+  if(ended||state.loading)return;
+  if(key==='Backspace') state.typed=state.typed.slice(0,-1);
+  else if(key==='Enter') {
+    if(state.typed.length!==5) {status.textContent='Enter five letters.';return;}
+    const active=state;
+    state.loading=true;
+    const dictionary=await loadDictionary();
+    if(state!==active||byId('play').hidden)return;
+    state.loading=false;
+    if(!dictionary) {status.textContent='Reconnect to load the word list.';return;}
+    if(!dictionary.has(state.typed)) {status.textContent='That word is not in the word list.';return;}
+    state.guesses.push(state.typed);
+    state.won=state.typed===state.answer;
+    state.typed='';
+    round.played=true;
+    updateScore(state.guesses.length,false);
+    if(state.won||state.guesses.length===6) finish(state.won?'Daily word solved!':'No guesses left.');
+    else persistWord();
+  } else if(/^[a-z]$/i.test(key)&&state.typed.length<5) state.typed+=key.toLowerCase();
+  if(!ended) status.textContent='';
+  render();
+}
+function drawWords() {
+  const area=grid(5,'word-board');
+  const priority={absent:1,present:2,correct:3};
+  const letters={};
+  for(let row=0;row<6;row++) {
+    const guess=state.guesses[row];
+    const grades=guess?gradeGuess(guess,state.answer):[];
+    for(let i=0;i<5;i++) {
+      const letter=(guess??(row===state.guesses.length?state.typed:''))[i];
+      const grade=grades[i];
+      const tile=cell(area,letter?.toUpperCase()??'',grade?'word-'+grade:'');
+      if(grade) {
+        tile.setAttribute('aria-label',letter+' '+grade);
+        if(!letters[letter]||priority[grade]>priority[letters[letter]]) letters[letter]=grade;
+      }
+    }
+  }
+  controls.replaceChildren();
+  const keyboard=document.createElement('div');
+  keyboard.className='word-keyboard';
+  for(const keys of ['qwertyuiop'.split(''),'asdfghjkl'.split(''),['Enter',...'zxcvbnm','Backspace']]) {
+    const row=document.createElement('div');
+    for(const key of keys) row.append(button(key==='Backspace'?'⌫':key.toUpperCase(),()=>enterWord(key),letters[key]?'word-'+letters[key]:''));
+    keyboard.append(row);
+  }
+  controls.append(keyboard);
+}

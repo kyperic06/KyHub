@@ -1,5 +1,5 @@
-import {modes,dailySolitaire,gameNames} from './arcade.mjs?v=11';
-import {directions, shuffle, slide, spawn, snakeStep, deal, seededRandom, suits, solitaireMove, drawCard} from './games.mjs?v=11';
+import {modes,dailySolitaire,gameNames,decodeDraft} from './arcade.mjs?v=12';
+import {directions, shuffle, slide, spawn, snakeStep, deal, seededRandom, suits, solitaireMove, drawCard} from './games.mjs?v=12';
 
 const byId = id => document.getElementById(id);
 const board = byId('board');
@@ -154,7 +154,8 @@ async function flushSaves() {
       byId('retry-save').hidden = true;
       byId('retry-progress').hidden = true;
     }
-  } catch {
+  } catch (error) {
+    console.warn('Progress sync failed',error?.code ?? 'unknown');
     if (uid === accountUid) {
       byId('account-status').textContent = 'Progress is waiting to sync.';
       byId('retry-save').hidden = false;
@@ -172,7 +173,7 @@ function resumable(key) { return key === 'tiles' || key === 'cards'; }
 function findDraft(key) {
   if (!accountUid) return null;
   const queued = outbox(accountUid).filter(item => item.draft?.game === key).at(-1)?.draft;
-  const remote = accountRecords?.drafts?.[key];
+  const remote = decodeDraft(accountRecords?.drafts?.[key]);
   const draft = queued && queued.updatedAt >= (remote?.updatedAt ?? 0) ? queued : remote;
   return draft?.state && draft.updatedAt > resetAt ? draft : null;
 }
@@ -697,7 +698,7 @@ board.addEventListener('pointerup', event => {
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed',error));
 
-import('./cloud.mjs?v=11').then(module => {
+import('./cloud.mjs?v=12').then(module => {
   cloud = module;
   const account = byId('account');
   account.hidden = false;

@@ -66,3 +66,20 @@ export function dailySolitaire(at = Date.now()) {
   const day = new Date(at).toISOString().slice(0,10);
   return {day,seed:Number(day.replaceAll('-',''))};
 }
+
+export function encodeDraft(draft) {
+  if (draft.game !== 'cards' || !draft.state) return draft;
+  const {state,...metadata} = draft;
+  return {...metadata,stateJson:JSON.stringify(state)};
+}
+
+export function decodeDraft(draft) {
+  if (!draft?.stateJson) return draft;
+  try {
+    const {stateJson,...metadata} = draft;
+    const state = JSON.parse(stateJson);
+    return {...metadata,state};
+  } catch {
+    return null;
+  }
+}

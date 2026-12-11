@@ -1,4 +1,4 @@
-import {addRun, gameNames, modes, milestones, recentDates} from './arcade.mjs?v=11';
+import {addRun, gameNames, modes, milestones, recentDates, encodeDraft} from './arcade.mjs?v=12';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {collection, doc, getDocFromServer, getDoc, getDocs, getFirestore, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, Timestamp, where, writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
@@ -122,7 +122,7 @@ function withDraft(data,draft) {
   const previous = data.drafts?.[draft.game];
   if (previous?.updatedAt > draft.updatedAt ||
       (draft.clearId && previous?.id && previous.id !== draft.clearId)) return data;
-  return {...data,best:data.best ?? {},drafts:{...data.drafts,[draft.game]:draft}};
+  return {...data,best:data.best ?? {},drafts:{...data.drafts,[draft.game]:encodeDraft(draft)}};
 }
 
 export async function saveDraft(draft,uid) {

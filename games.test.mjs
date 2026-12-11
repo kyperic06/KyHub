@@ -84,3 +84,14 @@ test('daily Solitaire uses a shared seed, and the journal keeps more than twenty
   assert.equal(state.journal.length,24);
   assert.equal(state.best.cards,undefined);
 });
+
+test('Solitaire checkpoints serialize nested piles and preserve Undo history', async () => {
+  const {decodeDraft,encodeDraft} = await import('./arcade.mjs');
+  const initial = {...deal(),moves:0};
+  const draft = {game:'cards',id:'test',state:{...initial,history:[initial]}};
+  const encoded = encodeDraft(draft);
+  assert.equal(encoded.state,undefined);
+  assert.equal(typeof encoded.stateJson,'string');
+  assert.deepEqual(decodeDraft(encoded),draft);
+  assert.deepEqual(encodeDraft({game:'tiles',state:{board:[0,2]}}),{game:'tiles',state:{board:[0,2]}});
+});

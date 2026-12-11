@@ -16,7 +16,14 @@
 <div class="hero"><p class="eyebrow">KYHUB ARCADE</p><h1>Play among<br>the stars.</h1><p>Pick a game and beat your personal best.</p></div>
 <h2>Games</h2>
 <div id="games"></div>
-<p id="account-status" role="status">Guest play saves scores on this device.</p>
+<section id="profile" hidden class="account-panel" aria-labelledby="profile-title">
+<h2 id="profile-title">Your profile</h2><p id="profile-email"></p><form id="profile-form">
+<label for="profile-name">Display name</label> <input id="profile-name" maxlength="32" required> <button>Save profile</button></form>
+<p id="profile-status" role="status"></p><ul id="profile-bests"></ul></section>
+<section id="owner-panel" hidden class="account-panel" aria-labelledby="owner-title">
+<h2 id="owner-title">Owner Centre</h2><button id="owner-load">View registered players</button>
+<p id="owner-status" role="status"></p><ul id="owner-accounts"></ul><button id="owner-next" hidden>Next page</button></section>
+<p id="account-status" role="status">Sign in with Google to save progress. Guest rounds are unsaved.</p>
 <section id="rankings" hidden aria-labelledby="rankings-title">
 <h2 id="rankings-title">Global leaderboard</h2>
 <label for="ranking-game">Game</label> <select id="ranking-game"></select>

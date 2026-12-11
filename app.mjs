@@ -11,7 +11,7 @@ const games = {
   memory: { title:'Memory Match', symbol:'✦', description:'Turn over cards and find pairs.', help:'Turn over two cards at a time to find all eight pairs.' },
 };
 let game, state, timer, score, ended, moveDirection;
-let records, accountRecords = null, cloud;
+let accountRecords = null, accountUid = null, roundUid = null, cloud;
 
 const feedbackButton = byId('feedback');
 let feedbackEnabled = false;
@@ -51,7 +51,6 @@ feedbackButton.addEventListener('click', () => {
 });
 applyFeedbackPreference();
 
-try { records = JSON.parse(localStorage.getItem('kyhub-bests')) ?? {}; } catch { records = {}; }
 
 function button(label, action, classes = '') {
   const element = document.createElement('button');
@@ -77,20 +76,16 @@ function cell(parent, text = '', classes = '') {
 function updateScore(value, save = true) {
   if (save && (game === "memory" || value > score)) playFeedback(660);
   score = value;
-  if (save && accountRecords !== null) {
+  if (save && roundUid && roundUid === accountUid && accountRecords !== null) {
     const previous = accountRecords[game];
     if (previous === undefined || (game === "memory" ? score < previous : score > previous)) {
-      cloud.savePersonalBest(game,score).catch(() => {
-        byId("account-status").textContent = "Cloud save failed. Your device best is still available.";
+      cloud.savePersonalBest(game,score,roundUid).catch(() => {
+        byId("account-status").textContent = "Cloud save failed. Check your connection and try another run.";
       });
     }
   }
-  if (save && (records[game] === undefined || (game === 'memory' ? score < records[game] : score > records[game]))) {
-    records[game] = score;
-    try { localStorage.setItem('kyhub-bests', JSON.stringify(records)); } catch { /* storage unavailable */ }
-  }
   byId('score').textContent = (game === 'memory' ? 'Turns ' : 'Score ') + score;
-  const best = accountRecords?.[game] ?? records[game];
+  const best = accountRecords?.[game];
   byId('best').textContent = 'Best ' + (best ?? '—');
 }
 function finish(message) {
@@ -249,6 +244,7 @@ function start(key) {
   clearTimeout(timer);
   timer = undefined;
   game = key;
+  roundUid = accountUid;
   ended = false;
   moveDirection = ['snake','tiles'].includes(key) ? directional : null;
   board.classList.toggle('swipe',Boolean(moveDirection));
@@ -324,10 +320,12 @@ import('./cloud.mjs').then(module => {
   const rankingStatus = byId('ranking-status');
   account.hidden = false;
   byId('rankings').hidden = false;
-  cloud.connectAccount(account,byId('account-status'),progress => {
+  cloud.connectAccount(account,byId('account-status'),(progress,uid) => {
     accountRecords = progress;
+    accountUid = uid;
     if (game !== undefined && !byId('play').hidden) updateScore(score,false);
   });
+  cloud.connectProfile();
   for (const [key,info] of Object.entries(games)) {
     rankingGame.add(new Option(info.title,key));
   }
@@ -347,4 +345,4 @@ import('./cloud.mjs').then(module => {
   }
   rankingGame.addEventListener('change',rank);
   rank();
-}).catch(() => {});
+}).catch(() => { byId('account-status').textContent = 'Online services unavailable. Guest rounds are unsaved.'; });

@@ -3,7 +3,8 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function googleUser(uid) {
       return request.auth != null && request.auth.uid == uid
-        && request.auth.token.firebase.sign_in_provider == 'google.com';
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true;
     }
     function inRange(best, key, low, high) {
       return !(key in best) || (best[key] is int && best[key] >= low && best[key] <= high);
@@ -16,6 +17,44 @@ service cloud.firestore {
         && inRange(data.best,'tiles',0,100000000)
         && inRange(data.best,'cards',0,52)
         && inRange(data.best,'memory',8,1000000);
+    }
+    function owner() {
+      let config = get(/databases/$(database)/documents/privateConfig/owner);
+      return request.auth != null && googleUser(request.auth.uid) && config.data.uid == request.auth.uid;
+    }
+    function recentAudit() {
+      let access = get(/databases/$(database)/documents/ownerAccess/$(request.auth.uid));
+      return access.data.at + duration.value(30,'s') >= request.time;
+    }
+    match /privateConfig/owner {
+      allow get: if request.auth != null && googleUser(request.auth.uid) && resource.data.uid == request.auth.uid;
+    }
+    match /privateProfiles/{uid} {
+      allow get: if googleUser(uid);
+      allow list: if request.query.limit <= 25 && owner() && recentAudit();
+      allow create, update: if googleUser(uid) &&
+        request.resource.data.keys().hasOnly(['email','displayName','lastSeen']) &&
+        request.resource.data.email == request.auth.token.email &&
+        request.resource.data.displayName is string &&
+        request.resource.data.displayName.size() > 0 &&
+        request.resource.data.displayName.size() <= 32 &&
+        request.resource.data.lastSeen == request.time;
+    }
+    match /ownerAudit/{auditId} {
+      allow create: if owner() && request.resource.data.keys().hasOnly(['uid','action','at']) &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.action == 'view_registered_players' &&
+        request.resource.data.at == request.time;
+    }
+    match /ownerAccess/{uid} {
+      function auditAt(id) {
+        return getAfter(/databases/$(database)/documents/ownerAudit/$(id)).data.at;
+      }
+      allow create, update: if googleUser(uid) && owner() &&
+        request.resource.data.keys().hasOnly(['auditId','at']) &&
+        request.resource.data.auditId is string &&
+        auditAt(request.resource.data.auditId) == request.time &&
+        request.resource.data.at == request.time;
     }
     match /progress/{uid} {
       allow get: if googleUser(uid);

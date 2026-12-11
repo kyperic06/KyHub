@@ -25,3 +25,6 @@ button:hover,button:focus-visible{border-color:var(--accent);outline:2px solid t
 .memory button,.cards button{width:100%;padding:.15rem;min-width:0}
 .memory .matched{background:#4e287b}.cards{gap:.25rem}.pile{display:flex;flex-direction:column;gap:.18rem}.face{background:#f0e3ff;color:#28113b}.red{color:#a51d55}.selected{outline:2px solid #f696ff}.cards button{font-size:clamp(.7rem,3vw,1rem)}
 #board.swipe{touch-action:none}
+.account-panel{margin-block:1rem;padding:1.2rem;background:var(--glass);border:1px solid var(--stroke);border-radius:1rem}
+.account-panel h2{margin-top:0}.account-panel ul{padding-left:1.25rem;overflow-wrap:anywhere}
+input,select{font:inherit;color:inherit;background:#312050;border:1px solid var(--stroke);border-radius:.5rem;padding:.5rem;max-width:100%}

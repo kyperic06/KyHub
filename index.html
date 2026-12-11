@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#110b27">
+<title>KyHub Arcade</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header><a href="./" class="brand">◈ KyHub</a><span>Personal bests saved on this device</span></header>
+<main>
+<section id="lobby">
+<div class="hero"><p class="eyebrow">KYHUB ARCADE</p><h1>Play among<br>the stars.</h1><p>Pick a game and beat your personal best.</p></div>
+<h2>Games</h2>
+<div id="games"></div>
+</section>
+<section id="play" hidden aria-labelledby="game-title">
+<button id="back">← Arcade</button><h1 id="game-title"></h1>
+<p id="help"></p><div class="stats"><span id="score"></span><span id="best"></span></div>
+<div id="board"></div>
+<div id="controls"></div><p id="status" role="status"></p>
+<button id="restart">New game</button>
+</section>
+</main>
+<script type="module" src="./app.mjs"></script>
+</body>
+</html>

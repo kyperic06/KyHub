@@ -9,7 +9,7 @@ function factorial(n) {
   return value;
 }
 
-export function calculate(expression, degrees = true, answer = 0) {
+export function calculateDetail(expression, degrees = true, answer = 0) {
   if (expression.length > 600) throw Error('The calculation is too long.');
   const source = expression.toLowerCase().trim().replaceAll('×','*').replaceAll('÷','/').replaceAll('−','-');
   const tokens=[];
@@ -36,7 +36,7 @@ export function calculate(expression, degrees = true, answer = 0) {
     let left;
     if (token === '+' || token === '-') {
       const argument=parse(25);
-      left={...argument,value:(token === '-' ? -1 : 1)*argument.value};
+      left={value:(token === '-' ? -1 : 1)*argument.value,percent:argument.percent};
     } else if (token === '(') {
       left=parse(); expect(')');
     } else if (Object.hasOwn(functions,token)) {
@@ -60,17 +60,32 @@ export function calculate(expression, degrees = true, answer = 0) {
       if (!rank || rank < priority) break;
       if (!implicit) position++;
       const right=parse(rank+(op === '^' ? 0 : 1));
-      const a=left.value, b=right.value;
-      const relative=right.percent ? a*b : b;
-      left={value:{'+':()=>a+relative,'-':()=>a-relative,'*':()=>a*b,'/':()=>a/b,mod:()=>a%b,'^':()=>a**b}[op]()};
+      const lastOperation={operator:op,operand:right.value,percent:Boolean(right.percent)};
+      left={value:applyOperation(left.value,lastOperation),lastOperation};
     }
     return left;
   }
-  const {value}=parse();
+  const {value,lastOperation}=parse();
   if (position !== tokens.length) throw Error('Check the operators and parentheses.');
   if (!Number.isFinite(value)) throw Error('This calculation has no finite real result.');
-  return Number(value.toPrecision(15));
+  return {value:Number(value.toPrecision(15)),lastOperation:lastOperation??null};
 }
+export function calculate(expression,degrees=true,answer=0){
+  return calculateDetail(expression,degrees,answer).value;
+}
+function applyOperation(value,{operator,operand,percent}){
+  const relative=percent?value*operand:operand;
+  return {'+':()=>value+relative,'-':()=>value-relative,'*':()=>value*operand,
+    '/':()=>value/operand,mod:()=>value%operand,'^':()=>value**operand}[operator]();
+}
+export function repeatCalculation(value, operation){
+  if(!operation||!Object.hasOwn(binary,operation.operator)||!Number.isFinite(operation.operand))
+    return value;
+  const result=applyOperation(value,operation);
+  if(!Number.isFinite(result))throw Error('This calculation has no finite real result.');
+  return Number(result.toPrecision(15));
+}
+
 
 export const measures = {
   Length:[['Metres',1],['Centimetres',.01],['Millimetres',.001],['Kilometres',1000],['Inches',.0254],['Feet',.3048],['Yards',.9144],['Miles',1609.344]],

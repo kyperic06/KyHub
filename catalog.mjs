@@ -13,8 +13,9 @@ export const categories = [
 export const installedApps = [
   {id:'notes', name:'Notes', category:'notes', icon:'notes', tone:'amber', description:'Write, organise and share notes.', keywords:['checklists','folders','attachments'], load:()=>import('./notes-app.mjs?v=3')},
   {id:'calendar', name:'Calendar', category:'tools', icon:'calendar', tone:'pink', description:'Plan events and manage your calendars.', keywords:['events','schedule','reminders','ics'], load:()=>import('./calendar-app.mjs')},
-  {id:'calculator', name:'Calculator', category:'tools', icon:'calculator', tone:'indigo', description:'Calculate, convert and revisit results.', keywords:['math','scientific','units'], load:()=>import('./calculator-app.mjs')},
+  {id:'calculator', name:'Calculator', category:'tools', icon:'calculator', tone:'indigo', description:'Calculate, convert and revisit results.', keywords:['math','scientific','units'], load:()=>import('./calculator-app.mjs?v=2')},
   {id:'clock', name:'Clock', category:'tools', icon:'clock', tone:'blue', description:'World clocks, alarms, stopwatch and timers.', keywords:['time','timezone','laps','countdown'], load:()=>import('./clock-app.mjs')},
+  {id:'kyqueens', name:'KyQueens', category:'games', icon:'queens', tone:'amber', description:'Crown a different square in every row, column and region.', keywords:['queens','puzzle','logic','sudoku','crowns'], load:()=>import('./kyqueens-app.mjs')},
   {id:'kyrun', name:'KyRun', category:'games', icon:'kyrun', tone:'violet', description:'A 3D space runner with rotating tunnels.', keywords:['running','platformer','endless','gravity'], load:()=>import('./kyrun-app.mjs?v=3')},
 ];
 

@@ -1,25 +1,26 @@
 import {button,confirmAction,copyText,field,input,node,readState,row,select,statusLine,tabs,text,title,writeState} from './app-kit.mjs';
-import {calculate,convert,measures} from './calculator-model.mjs';
+import {calculate,calculateDetail,repeatCalculation,convert,measures} from './calculator-model.mjs?v=2';
 
 const numberFormat=new Intl.NumberFormat(undefined,{maximumSignificantDigits:15});
 const modes=[['standard','Standard'],['scientific','Scientific'],['convert','Convert']];
-const initial={mode:'standard',degrees:true,memory:0,answer:0,expression:'',history:[],group:'Length',from:'0',to:'1',quantity:'1'};
-const standard=[['AC','clear','Clear all'],['⌫','back','Delete last character'],['%','%','Percent'],['÷','/','Divide'],
+const initial={mode:'standard',degrees:true,memory:0,answer:0,expression:'',history:[],group:'Length',from:'0',to:'1',quantity:'1',lastOperation:null,solved:false};
+const standard=[['AC','clear','Clear all'],['±','sign','Change sign'],['%','%','Percent'],['÷','/','Divide'],
   ['7','7'],['8','8'],['9','9'],['×','*','Multiply'],['4','4'],['5','5'],['6','6'],['−','-','Subtract'],
-  ['1','1'],['2','2'],['3','3'],['+','+','Add'],['±','sign','Change sign'],['0','0'],['.','.','Decimal point'],['=','equals','Equals']];
+  ['1','1'],['2','2'],['3','3'],['+','+','Add'],['0','0'],['.','.','Decimal point'],['⌫','back','Delete last character'],['=','equals','Equals']];
 const scientific=[['(', '('],[')', ')'],['π','π','Pi'],['e','e'],['Ans','ans','Previous answer'],
   ['sin','sin('],['cos','cos('],['tan','tan('],['√','sqrt(','Square root'],['∛','cbrt(','Cube root'],
   ['asin','asin('],['acos','acos('],['atan','atan('],['x²','^2','Square'],['xʸ','^','Raise to power'],
   ['log','log('],['ln','ln('],['exp','exp('],['|x|','abs(','Absolute value'],['x!','!','Factorial']];
 
 export function mount(host) {
-  const state=readState('calculator',initial);
+  const state={...initial,...readState('calculator',initial)};
   const notice=statusLine();
   const panel=node('div',{className:'app-stack'});
-  host.classList.add('app-stack');
+  host.classList.add('app-stack','iphone-calc');
   let expression,result,history,memInfo;
-  let solved=false;
-  const save=()=>writeState('calculator',state);
+  let solved=state.solved;
+  let historyOpen=false;
+  const save=()=>{state.solved=solved;return writeState('calculator',state);};
   function draw() {
     host.replaceChildren(tabs(modes,state.mode,mode=>{ state.mode=mode; save(); draw(); },'Calculator mode'),panel,notice);
     panel.replaceChildren();
@@ -30,7 +31,15 @@ export function mount(host) {
     const calc=node('section',{className:'app-section app-stack calc-main'},screen);
     const memory=[['MC','Clear memory'],['MR','Recall memory'],['M+','Add to memory'],['M−','Subtract from memory']];
     memInfo=text('');
-    calc.append(row(...memory.map(([label,aria])=>button(label,()=>changeMemory(label),{'aria-label':aria})),memInfo));
+    const toggleHistory=button('History',()=>{
+      historyOpen=!historyOpen;history.hidden=!historyOpen;
+      toggleHistory.setAttribute('aria-expanded',String(historyOpen));
+    },{'aria-expanded':String(historyOpen)});
+    const copy=button('Copy',async()=>{
+      try{await copyText(String(current()));notice.textContent='Result copied.';}
+      catch(error){notice.textContent=error.message;}
+    },{'aria-label':'Copy result'});
+    calc.append(row(toggleHistory,copy),node('div',{className:'calc-memory'},...memory.map(([label,aria])=>button(label,()=>changeMemory(label),{'aria-label':aria})),memInfo));
     if (state.mode==='scientific') {
       const unit=button(state.degrees?'DEG':'RAD',()=>{
         state.degrees=!state.degrees; unit.textContent=state.degrees?'DEG':'RAD';
@@ -39,10 +48,7 @@ export function mount(host) {
       },{'aria-label':state.degrees?'Angle unit: degrees':'Angle unit: radians'});
       calc.append(row(unit),keypad(scientific,'scientific-keys'));
     }
-    calc.append(keypad(standard,'standard-keys'),row(button('Copy result',async()=>{
-      try { await copyText(String(current())); notice.textContent='Result copied.'; }
-      catch (error) { notice.textContent=error.message; }
-    })));
+    calc.append(keypad(standard,'standard-keys'));
     expression.addEventListener('input',()=>{
       solved=false; state.expression=expression.value; save(); refresh();
     });
@@ -50,7 +56,7 @@ export function mount(host) {
       if (event.key==='Enter' || event.key==='=') {event.preventDefault();evaluate();}
       if (event.key==='Escape') {event.preventDefault();act('clear');}
     });
-    history=node('section',{className:'app-section app-stack calc-history'});
+    history=node('section',{className:'app-section app-stack calc-history',attrs:{hidden:!historyOpen}});
     panel.append(node('div',{className:'calc-layout'},calc,history));
     drawHistory(); refresh();
   }
@@ -58,7 +64,7 @@ export function mount(host) {
   function keypad(keys,className) {
     const area=node('div',{className:'calc-keys '+className});
     for (const [label,key,aria] of keys)
-      area.append(button(label,()=>act(key),{'aria-label':aria??label,class:key==='equals'?'app-primary':'+-*/'.includes(key)?'operator':null}));
+      area.append(button(label,()=>act(key),{'aria-label':aria??label,class:key==='equals'?'calc-equals':'+-*/'.includes(key)?'operator':['clear','sign','%','back'].includes(key)?'calc-function':null}));
     return area;
   }
   function current() {
@@ -79,32 +85,41 @@ export function mount(host) {
     const selectionEnd=expression.selectionEnd ?? selectionStart;
     const fresh=solved && /^(?:\d|\.|[a-zπ(])/.test(value);
     const start=fresh?0:selectionStart, end=fresh?expression.value.length:selectionEnd;
+    solved=false;
     set(expression.value.slice(0,start)+value+expression.value.slice(end));
     expression.setSelectionRange(start+value.length,start+value.length);
-    solved=false;
   }
   function act(key) {
     notice.textContent='';
     if (key==='equals') { evaluate(); return; }
-    if (key==='clear') { solved=false; set(''); }
+    if (key==='clear') { solved=false; state.lastOperation=null; set(''); }
     else if (key==='back') {
       const end=expression.selectionEnd ?? expression.value.length;
       const start=expression.selectionStart ?? end;
       const index=start===end?Math.max(0,start-1):start;
+      solved=false;
       set(expression.value.slice(0,index)+expression.value.slice(end));
       expression.setSelectionRange(index,index);
-      solved=false;
     } else if (key==='sign') {
       const value=expression.value.trim();
-      set(value.startsWith('-(') && value.endsWith(')') ? value.slice(2,-1) : value ? '-('+value+')' : '-');
+      const negative=value.match(/\(-((?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\)$/i);
+      const last=value.match(/(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i);
       solved=false;
+      if (negative) set(value.slice(0,-negative[0].length)+negative[1]);
+      else if (last&&last.index===1&&value.startsWith('-')) set(last[0]);
+      else if(last) set(value.slice(0,last.index)+'(-'+last[0]+')');
+      else set(value.endsWith('-')?value.slice(0,-1):value+'-');
     } else insert(key);
   }
   function evaluate() {
     if(!state.expression.trim()) return;
     try {
-      const value=current();
-      state.history.unshift({expression:state.expression,value,degrees:state.degrees,at:Date.now()});
+      const entry=state.expression;
+      const parsed=calculateDetail(entry,state.degrees,state.answer);
+      const repeating=!parsed.lastOperation&&state.lastOperation&&(solved||/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(entry));
+      const value=repeating?repeatCalculation(parsed.value,state.lastOperation):parsed.value;
+      if(parsed.lastOperation)state.lastOperation=parsed.lastOperation;
+      state.history.unshift({expression:repeating?entry+' '+state.lastOperation.operator+' '+(state.lastOperation.percent?state.lastOperation.operand*100+'%':state.lastOperation.operand):entry,value,degrees:state.degrees,at:Date.now()});
       state.history=state.history.slice(0,100);
       state.answer=value; solved=true; set(String(value)); drawHistory();
       notice.textContent='';
@@ -133,7 +148,7 @@ export function mount(host) {
     const list=node('div',{className:'app-list calc-history-list'});
     for (const entry of state.history) {
       const pick=button('',()=>{
-        state.degrees=entry.degrees; state.expression=entry.expression; save(); draw(); expression.focus();
+        state.degrees=entry.degrees; state.expression=entry.expression; solved=false; save(); draw(); expression.focus();
       },{class:'list-choice','aria-label':'Reuse '+entry.expression});
       pick.append(node('small',{text:entry.expression}),node('strong',{text:numberFormat.format(entry.value)}));
       list.append(pick);

@@ -1,0 +1,19 @@
+.iphone-calc {--calc-display:#181323;--calc-paper:#221b30;--calc-key:#363043;--calc-muted:#b6a6c6;--calc-warm:#ffc286;max-width:920px;margin:auto;}
+.iphone-calc .calc-layout{grid-template-columns:minmax(0,1fr) minmax(0,.8fr);align-items:start;}
+.iphone-calc .calc-layout:has(.calc-history[hidden]){grid-template-columns:minmax(0,470px);justify-content:center;}
+.iphone-calc .calc-main{background:var(--calc-paper);border:1px solid #896ca95e;padding:clamp(10px,2.3vw,22px);border-radius:24px;}
+.iphone-calc .calc-screen{padding:12px 6px 9px;border:0;background:var(--calc-display);min-height:110px;align-content:end;}
+.app-panel .iphone-calc .calc-screen input[type=text]{border:0;background:transparent;color:#e0d5eb;font-size:1.06rem;}
+.iphone-calc .calc-result{color:#fff7fc;font-size:clamp(2.2rem,7.3vw,4.25rem);letter-spacing:-.07em;font-weight:520;line-height:1.08;}
+.iphone-calc .calc-result.app-error{color:#f8afd0;}
+.app-panel .iphone-calc .standard-keys button{min-height:clamp(48px,12vw,72px);font-size:clamp(1.17rem,4vw,1.7rem);font-weight:540;border-radius:999px;background:var(--calc-key);border:1px solid #b89bd233;}
+.app-panel .iphone-calc .standard-keys .calc-function{background:#8f809e;color:#150d23;}
+.app-panel .iphone-calc .standard-keys .operator{background:#70435b;color:#ffe9c5;border-color:#dca37b70;}
+.app-panel .iphone-calc .standard-keys .calc-equals{background:var(--calc-warm);color:#281426;font-weight:760;}
+.app-panel .iphone-calc .calc-keys button:active{filter:brightness(1.25);}
+.iphone-calc .calc-memory{display:flex;flex-wrap:wrap;align-items:center;gap:4px;}
+.app-panel .iphone-calc .calc-memory button{min-height:39px;font-size:.78rem;padding:5px 8px;border-radius:20px;}
+.iphone-calc .calc-memory p{font-size:.76rem;padding:3px;color:var(--calc-muted);}
+.iphone-calc .calc-history{background:#271e33;}
+.iphone-calc .conversion{margin-inline:auto;width:min(100%,470px);}
+@media(max-width:730px){.iphone-calc .calc-layout{grid-template-columns:minmax(0,1fr);}.iphone-calc .calc-layout:has(.calc-history[hidden]){grid-template-columns:minmax(0,1fr);}}

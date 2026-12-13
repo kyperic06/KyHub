@@ -7,6 +7,7 @@ const paths = {
   calculator:'<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M8 6h8v3H8zm0 7h1m3 0h1m3 0h.1M8 17h1m3 0h1m3 0h.1"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
   settings:'<path d="m10 3 4 0 .7 2.5 2 .9 2.2-1.3 2 3.4-1.8 1.8.2 2.4 1.8 1.7-2 3.4-2.4-.7-2 1.2L14 21h-4l-.7-2.5-2-1.1-2.3.8-2-3.4 1.8-1.8v-2.5L3 8.8l2-3.4L7.4 6l2-1z"/><circle cx="12" cy="12" r="3"/>',
+  queens:'<path d="m2 7 5 3 5-6 5 6 5-3-2 12H4zM6 22h12"/><path d="M12 13v3M10.5 14.5h3"/>',
   kyrun:'<path d="M12 2 3.4 7v10l8.6 5 8.6-5V7zM12 6 7 9v6l5 3 5-3V9zM12 10v4m-2-2h4"/>',
   game:'<path d="M7 7h10c2 0 3.4 1.5 4 3.6l1 4.8c.6 3-2 4.1-4 2.3L15 15H9l-3 2.7c-2 1.8-4.6.7-4-2.3l1-4.8C3.6 8.5 5 7 7 7z"/><path d="M8 9.5v4M6 11.5h4m6 0h.1m2-2h.1"/>',
   layers:'<path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/>',

@@ -1,4 +1,4 @@
-import {APOTHEM,CELL,ROW,SIDES,TRACKS,WIDTH,bodyFace,crossSection,random} from './kyrun-levels.mjs';
+import {APOTHEM,CELL,ROW,SIDES,TRACKS,WIDTH,bodyFace,crossSection,levelChapter,random} from './kyrun-levels.mjs';
 
 export const runners=[
   {id:'grey',name:'Grey',body:'#d2cadf',shine:'#f2edf7',shade:'#9186a9',unlock:0},
@@ -7,11 +7,13 @@ export const runners=[
   {id:'green',name:'Green',body:'#a7e062',shine:'#e2ffa4',shade:'#648f42',unlock:23},
   {id:'yellow',name:'Yellow',body:'#ffdf67',shine:'#fff3a5',shade:'#b89246',unlock:40},
 ];
-const palette=[
-  ['#503b9b','#9e76fb','#2e1c5b'],['#304a9d','#67b1fa','#1a2458'],
-  ['#563b9b','#a680ff','#261c59'],['#3453a2','#71b9fb','#1d2e63'],
-  ['#3f3581','#8d75e0','#1c184d'],['#48469e','#7899fc','#272559'],
-  ['#424194','#8676ee','#252154'],['#5143a2','#aa82fb','#2e225d'],
+const sectors=[
+  {panels:['#4b3b94','#2d5c9a','#6245a7'],rim:'#85c7ff',strong:'#c3f4ff'},
+  {panels:['#59409d','#534388','#984b9b'],rim:'#f1a2ff',strong:'#fbd2ff'},
+  {panels:['#296a85','#37578f','#466194'],rim:'#66e7ed',strong:'#bdfffb'},
+  {panels:['#5d458f','#714b98','#914e80'],rim:'#f3a3dc',strong:'#f8c9ef'},
+  {panels:['#6e4490','#4d57a0','#8a516c'],rim:'#d0a8ff',strong:'#ffe1aa'},
+  {panels:['#413da1','#4758ac','#72419a'],rim:'#9b9dff',strong:'#ded9ff'},
 ];
 const floorShape=Array.from({length:24},(_,column)=>{
   const face=Math.floor(column/TRACKS),lo=(column%TRACKS)*CELL-WIDTH/2,hi=lo+CELL;
@@ -91,6 +93,8 @@ export function createRenderer(canvas) {
   if(!g)throw Error('KyRun requires Canvas 2D.');
   let w=1,h=1,dpr=1,roll=0,cameraX=0,cameraY=0,lastRunner=null, backdrop;
   let lastWidth=0,lastHeight=0,lastQuality;
+  const nebula=new Image();
+  nebula.src=new URL('./kyrun-nebula.jpg',import.meta.url).href;
   function resize(quality) {
     const width=canvas.clientWidth,height=canvas.clientHeight;
     const cap=quality==='high'?2:quality==='low'?1:1.45;
@@ -108,6 +112,14 @@ export function createRenderer(canvas) {
     resize(quality);
     g.setTransform(dpr,0,0,dpr,0,0);
     g.fillStyle=backdrop||'#100923';g.fillRect(0,0,w,h);
+    if(nebula.complete&&nebula.naturalWidth){
+      const zoom=Math.max(w/nebula.naturalWidth,h/nebula.naturalHeight)*1.12;
+      const width=nebula.naturalWidth*zoom,height=nebula.naturalHeight*zoom;
+      const drift=settings.reduced?0:Math.sin(runner.roll*.44+runner.z*.009)*w*.035;
+      g.globalAlpha=.59;
+      g.drawImage(nebula,(w-width)/2+drift,(h-height)/2,width,height);
+      g.globalAlpha=1;
+    }
     drawSky(g,w,h,runner.time,settings.reduced,quality);
     const targetAngle=runner.roll*2*Math.PI/SIDES;
     const [px,py]=crossSection(runner.u,0);
@@ -138,6 +150,8 @@ export function createRenderer(canvas) {
       if(!row)continue;
       const z0=Math.max(cameraZ+.55,r*ROW+.055),z1=(r+1)*ROW-.055;
       if(z0>=z1)continue;
+      const sector=sectors[track.endless ? Math.floor(r/36)%sectors.length : levelChapter(track.level)];
+      const lit=track.litRows.has(r);
       for(let c=0;c<row.length;c++) {
         const type=row[c];
         if(!type)continue;
@@ -150,18 +164,36 @@ export function createRenderer(canvas) {
         const ax=lx+ox*shift,ay=ly+oy*shift,bx=rx+ox*shift,by=ry+oy*shift;
         const quad=[project(ax,ay,z0),project(bx,by,z0),project(bx,by,z1),project(ax,ay,z1)];
         if(quad.every(pt=>pt[0]<-4)||quad.every(pt=>pt[0]>w+4)||quad.every(pt=>pt[1]<-4)||quad.every(pt=>pt[1]>h+4))continue;
-        const [fill,light,dark]=palette[shape.face];
+        const fill=sector.panels[(shape.face+(r%6===0?1:0))%sector.panels.length];
+        const exposedNear=!track.rows[r-1]?.[c],exposedFar=!track.rows[r+1]?.[c];
+        const exposedSide=!row[(c+1)%row.length];
         if (r-near<10) {
           polygon(g,[quad[0],quad[1],project(bx+ox*.20,by+oy*.20,z0),project(ax+ox*.20,ay+oy*.20,z0)]);
-          g.fillStyle=dark;g.fill();
+          g.fillStyle='#171438';g.fill();
         }
         polygon(g,quad);
-        g.fillStyle=type===2?(expiry?'#a05aab':'#79517f'):fill;g.fill();
+        g.fillStyle=type===2?(expiry?'#b56c91':'#815476'):fill;g.fill();
+        if(r-near<9 && quality!=='low') {
+          const bevel=[project(ax*.997+bx*.003,ay*.997+by*.003,z0+.18),
+            project(ax*.97+bx*.03,ay*.97+by*.03,z0+.28),
+            project(ax*.97+bx*.03,ay*.97+by*.03,z1-.15),
+            project(ax*.997+bx*.003,ay*.997+by*.003,z1-.12)];
+          polygon(g,bevel);g.fillStyle='#cadcff46';g.fill();
+        }
+        polygon(g,quad);
         g.strokeStyle='#191438';g.lineWidth=1;g.stroke();
-        g.strokeStyle=(r%4===0||row[(c+1)%row.length]===0)?light:'#a295dc45';
-        g.lineWidth=Math.max(.65,Math.min(2.4,40/(z0-cameraZ)));
-        g.beginPath();g.moveTo(quad[0][0],quad[0][1]);g.lineTo(quad[1][0],quad[1][1]);
-        if(!row[(c+1)%row.length])g.lineTo(quad[2][0],quad[2][1]);g.stroke();
+        const line=Math.max(.65,Math.min(3,48/(z0-cameraZ)));
+        g.lineWidth=line;
+        g.strokeStyle=exposedNear?'#b2faea':lit?sector.strong:sector.rim+'83';
+        g.beginPath();g.moveTo(...quad[0]);g.lineTo(...quad[1]);g.stroke();
+        if(exposedFar||exposedSide||lit){
+          g.strokeStyle=exposedFar?'#f5abff':sector.rim;
+          g.beginPath();
+          if(exposedFar){g.moveTo(...quad[2]);g.lineTo(...quad[3]);}
+          if(exposedSide){g.moveTo(...quad[1]);g.lineTo(...quad[2]);}
+          if(lit){g.moveTo(...quad[3]);g.lineTo(...quad[0]);}
+          g.stroke();
+        }
         if(type===2&&r-near<14) {
           g.strokeStyle=expiry?'#ffc0ef':'#e7a0dd';g.lineWidth=1.55;
           g.beginPath();
@@ -187,7 +219,14 @@ export function createRenderer(canvas) {
         const [x,y]=crossSection(i*WIDTH,.15);
         return project(x,y,track.finish);
       });
-      polygon(g,circle);g.strokeStyle='#96f4ff';g.lineWidth=3;g.stroke();
+      const sector=sectors[levelChapter(track.level)];
+      polygon(g,circle);
+      g.fillStyle='#9d95f633';g.fill();
+      g.strokeStyle=sector.strong;g.lineWidth=3.4;g.stroke();
+      if(quality!=='low'){
+        const inner=circle.map(([x,y])=>[w*.5+(x-w*.5)*.90,h*horizon+(y-h*horizon)*.90]);
+        polygon(g,inner);g.strokeStyle='#ca91ffa2';g.lineWidth=1.6;g.stroke();
+      }
     }
     const [sx,sy]=crossSection(runner.u,runner.height);
     const ground=project(px,py,runner.z), feet=project(sx,sy,runner.z);
@@ -198,6 +237,17 @@ export function createRenderer(canvas) {
     }
     drawAlien(g,feet[0],feet[1],size,settings.character,{time:settings.reduced?0:runner.time,ground:runner.grounded,
       lean:(bodyFace(runner.u)*Math.PI*2/SIDES-roll+Math.PI*9)%(Math.PI*2)-Math.PI,skates:settings.skates,fall:runner.height<0});
+    if(!settings.reduced&&runner.sparkAt!=null) {
+      const age=runner.time-runner.sparkAt;
+      if(age<.46){
+        g.globalAlpha=1-age/.46;
+        for(let i=0;i<7;i++){
+          const angle=i*Math.PI*2/7,radius=size*(.39+age*1.05);
+          drawStar(g,feet[0]+Math.cos(angle)*radius,feet[1]-size*.57+Math.sin(angle)*radius,2.6+size*.017,i);
+        }
+        g.globalAlpha=1;
+      }
+    }
     canvas.dataset.tiles=String(tileCount);
   }
   return {draw};

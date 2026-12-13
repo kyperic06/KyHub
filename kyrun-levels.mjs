@@ -42,13 +42,14 @@ export function createTrack(level, endless = false, seed = 0) {
   const rows = [];
   const course = [];
   const jumps = [];
-  const stars = new Map();
-  const section = endless?Infinity:5+Math.floor((level-1)/5);
+  const stars = new Map(), litRows = new Set();
+  const section = endless?Infinity:5+Math.floor((level-1)/6);
+  const turnsAllowed = endless ? Infinity : level < 21 ? 1 + Math.floor((level-11)/5) : 2 + Math.floor((level-21)/9);
   let center=START, target=START, generated=0;
   const pace = at => endless ? Math.min(1,at/460) : difficulty;
   const speed = at => endless ? 13 + 3.4 * pace(at) : baseSpeed;
 
-  function add({opening=false,gap=false,turn=false,star=false,last=false}={}) {
+  function add({opening=false,gap=false,turn=false,star=false,last=false,bridge=0,sparse=false,lit=false}={}) {
     const d=pace(generated), stage=endless?Math.floor(d*5):levelChapter(level);
     const row=Array(SIDES*TRACKS).fill(0);
     const priorCenter=center;
@@ -63,7 +64,7 @@ export function createTrack(level, endless = false, seed = 0) {
         if(!gap) row[c]=1;
       } else if (distance<coreWidth+1.75 && gap) {
         row[c]=0;
-      } else if (rng() > .30+d*.34) {
+      } else if (!sparse && rng() > .30+d*.34) {
         row[c]=(stage>=4&&rng() < .23+d*.24)?2:1;
       }
     }
@@ -71,7 +72,14 @@ export function createTrack(level, endless = false, seed = 0) {
       const edge=bodyColumn(center+(rng()<.5?-1:1)*(coreWidth+.42));
       if(Math.abs(lateralDifference((edge+.5)*CELL,center))>coreWidth+.75&&row[edge])row[edge]=2;
     }
+    if (bridge) {
+      const shoulder=center+bridge*WIDTH;
+      for (let c=0;c<row.length;c++) {
+        if (Math.abs(lateralDifference((c+.5)*CELL,shoulder))<=CELL*1.05) row[c]=1;
+      }
+    }
     if(!gap)row[bodyColumn(center)]=1;
+    if(lit)litRows.add(generated);
     if(turn) {
       row[bodyColumn(priorCenter)]=1;
       row[bodyColumn(center+Math.max(-1.02,Math.min(1.02,target-center)))]=1;
@@ -82,36 +90,47 @@ export function createTrack(level, endless = false, seed = 0) {
     generated++;
   }
 
-  for(let i=0;i<5;i++)add({opening:true,star:i===3});
-  let blocks=0;
+  const launch=endless?5:4;
+  for(let i=0;i<launch;i++)add({opening:true,star:i===2,lit:i===1});
+  let blocks=0, sweeps=0;
   function chunk() {
     const d=pace(generated);
     const stage=endless?Math.floor(d*6):levelChapter(level);
     blocks++;
     const canTurn=endless ? generated>20 : level>=11;
-    const turnHere = !endless && stage===2 ? blocks===1 || (level>=14 && blocks%3===1) : blocks%2 || stage>=5;
+    // Change the order of challenges instead of repeating the same jump every sector.
+    const pattern=(level+blocks)%4;
+    const turnHere=endless?blocks%2||stage>=5:
+      sweeps<turnsAllowed&&(blocks===1||pattern===2||blocks===section);
+    const isBridge=(stage>=1||!endless&&level>=2)&&pattern===1;
+    const bridge=isBridge?(rng()<.5?-1:1):0;
+    const sparse=stage>=2&&pattern===3;
+    if(!endless&&blocks===1)add({lit:true,sparse});
     if(canTurn && turnHere) {
       const sign=(rng()<.5?-1:1);
+      sweeps++;
       // Large changes span several rows. Adjacent floors overlap at every corner.
       target=center+sign*(stage>=3?WIDTH*(.87+rng()*.29):WIDTH*(.76+rng()*.18));
       const turns=Math.ceil(Math.abs(target-center)/1.02);
-      for(let i=0;i<turns+1;i++)add({turn:true,star:i===turns});
-    } else if(stage>=1 && blocks%2===0) {
+      for(let i=0;i<turns+1;i++)add({turn:true,star:i===turns,sparse,lit:i===0});
+    } else if((stage>=1||!endless&&level>=3) && (pattern===0||sparse)) {
       target=center+(rng()<.5?-1:1)*(.35+d*.72);
       for(let i=0;i<2;i++)add({turn:true});
     }
-    const safe=Math.round(4+(1-d)*3+rng()*2);
-    for(let i=0;i<safe;i++)add({star:i===2});
-    const gapRows=stage>=3&&rng()<.14+d*.62?2:1;
+    const safe=endless?Math.round(4+(1-d)*3+rng()*2):4+(pattern===0?1:0);
+    for(let i=0;i<safe;i++)add({star:i===1,bridge,sparse});
+    const gapRows=stage>=3&&(pattern===0||rng()<.14+d*.52)?2:1;
+    litRows.add(generated-1);
     jumps.push({start:generated*ROW,end:(generated+gapRows)*ROW});
-    for(let i=0;i<gapRows;i++)add({gap:true});
-    for(let i=0;i<3;i++)add({star:i===1&&blocks%2===0});
+    for(let i=0;i<gapRows;i++)add({gap:true,bridge,sparse});
+    const landingRows=endless?3:2+(pattern===2?1:0);
+    for(let i=0;i<landingRows;i++)add({star:i===0&&blocks%2===0,bridge,sparse,lit:i===0});
   }
 
   let finish=Infinity;
   if(!endless) {
     for(let i=0;i<section;i++)chunk();
-    for(let i=0;i<7;i++)add({last:true});
+    for(let i=0;i<5;i++)add({last:true,lit:i===1});
     finish=(generated-3)*ROW;
   }
   function ensure(index) {
@@ -119,7 +138,7 @@ export function createTrack(level, endless = false, seed = 0) {
       while(generated<=index)chunk();
     }
   }
-  return {level,endless,rows,stars,course,jumps,ensure,speed,finish};
+  return {level,endless,rows,stars,course,jumps,litRows,ensure,speed,finish};
 }
 
 export function crossSection(u, height = 0) {

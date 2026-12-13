@@ -128,3 +128,6 @@ body:has(.kr-stage.kr-theater) {overflow:hidden;}
   .app-panel .kr-stage .kr-pause-card button,.kr-pause-card .kr-back {min-height:35px;}
   .app-panel .kr-stage .kr-touch button {min-height:47px;}
 }
+
+/* Remove the fixed shell dock while KyRun owns its gameplay controls. */
+body:has(.kr-stage:is([data-screen="playing"],[data-screen="pause"])) #dock {display:none;}

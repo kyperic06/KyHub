@@ -1,7 +1,7 @@
 import {button,confirmAction,node,row,text} from './app-kit.mjs';
-import {LEVELS,ROW,chapters,createTrack,levelChapter,names,bodyFace} from './kyrun-levels.mjs';
+import {LEVELS,ROW,chapters,createTrack,levelChapter,names,bodyFace} from './kyrun-levels.mjs?v=2';
 import {advance,STEP,startRunner} from './kyrun-engine.mjs';
-import {characterCanvas,createRenderer,runners} from './kyrun-render.mjs';
+import {characterCanvas,createRenderer,runners} from './kyrun-render.mjs?v=2';
 import {awardMilestones,finishLevel,freshProgress,loadProgress,milestones,recordStar,saveProgress} from './kyrun-save.mjs';
 import {createAudio} from './kyrun-audio.mjs';
 
@@ -371,7 +371,10 @@ export function mount(host) {
           progress.endlessScore=Math.max(progress.endlessScore??0,Math.floor(runner.distance*10+runner.stars*125));
         }
         if(events.includes('wall'))progress.turns++;
-        if(events.includes('star'))recordStar(progress,track,Math.floor(runner.z/ROW));
+        if(events.includes('star')){
+          runner.sparkAt=runner.time;
+          recordStar(progress,track,Math.floor(runner.z/ROW));
+        }
         for(const type of ['jump','star','crumble','fall','finish'])if(events.includes(type))audio.effect(type);
         if(events.includes('fall')) {
           if(mode==='endless')track=createTrack(1,true,crypto.getRandomValues(new Uint32Array(1))[0]);

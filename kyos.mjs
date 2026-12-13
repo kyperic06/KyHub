@@ -1,5 +1,5 @@
-import {appsById,categories,categoryById,defaults,installedApps,itemRoute,loadPreferences,savePreferences,searchCatalog,sections} from './catalog.mjs';
-import {icon} from './icons.mjs';
+import {appsById,categories,categoryById,defaults,installedApps,itemRoute,loadPreferences,savePreferences,searchCatalog,sections} from './catalog.mjs?v=2';
+import {icon} from './icons.mjs?v=2';
 
 const byId = id => document.getElementById(id);
 const preferences = loadPreferences();
@@ -151,17 +151,19 @@ async function renderApp(app, route) {
     updateButton();
   });
   const content = element('div','Opening…');
-  area.append(favourite,content);
+  const toolbar = element('div','','app-shell-tools');
+  toolbar.append(link('library','App library','library'),favourite);
+  area.append(toolbar,content);
   view.append(area);
   try {
     const module = await app.load();
-    if (currentRoute !== route) return;
+    if (currentRoute !== route || !area.isConnected) return;
     content.replaceChildren();
     disposeApp = module.mount(content);
     preferences.recent = [app.id,...preferences.recent.filter(id => id !== app.id)].slice(0,25);
     persist();
   } catch {
-    if (currentRoute === route) content.textContent = 'This app could not be opened.';
+    if (currentRoute === route && area.isConnected) content.textContent = 'This app could not be opened.';
   }
 }
 
@@ -200,10 +202,14 @@ function render(initial = false) {
     view.append(element('h2',home ? 'Your Apps' : 'Categories','section-title'));
     const area = grid();
     if (home) area.append(tile('apps',sections[1]));
-    for (const item of categories) area.append(tile(itemRoute(item),item));
+    for (const item of categories) {
+      const entry = home && item.id === 'notes' ? appsById.get('notes') : item;
+      area.append(tile(itemRoute(entry),entry));
+    }
     if (home) {
       area.append(tile('favourites',{name:'Favourites',icon:'star',tone:'pink'}));
       area.append(tile('library',{name:'App Library',icon:'plus',tone:'outline'}));
+      for (const app of installedApps.filter(item => item.id !== 'notes')) area.append(tile(itemRoute(app),app));
     }
   } else if (category) {
     renderApps(installedApps.filter(item => item.category === category.id),'No apps in ' + category.name + ' yet.');

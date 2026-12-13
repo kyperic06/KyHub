@@ -3,6 +3,8 @@ const paths = {
   apps:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   library:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 4v16M6 8h1m-1 4h1m-1 4h1m6-8h4m-4 4h2"/>',
   star:'<path d="m12 2 3.1 6.3 7 .9-5.1 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5.1-5 7-.9z"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-14 4h2m4 0h2m-8 3h2"/>',
+  calculator:'<rect x="5" y="2" width="14" height="20" rx="3"/><path d="M8 6h8v3H8zm0 7h1m3 0h1m3 0h.1M8 17h1m3 0h1m3 0h.1"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
   settings:'<path d="m10 3 4 0 .7 2.5 2 .9 2.2-1.3 2 3.4-1.8 1.8.2 2.4 1.8 1.7-2 3.4-2.4-.7-2 1.2L14 21h-4l-.7-2.5-2-1.1-2.3.8-2-3.4 1.8-1.8v-2.5L3 8.8l2-3.4L7.4 6l2-1z"/><circle cx="12" cy="12" r="3"/>',
   game:'<path d="M7 7h10c2 0 3.4 1.5 4 3.6l1 4.8c.6 3-2 4.1-4 2.3L15 15H9l-3 2.7c-2 1.8-4.6.7-4-2.3l1-4.8C3.6 8.5 5 7 7 7z"/><path d="M8 9.5v4M6 11.5h4m6 0h.1m2-2h.1"/>',

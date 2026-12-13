@@ -1,4 +1,4 @@
-import {appsById,categories,categoryById,defaults,installedApps,itemRoute,loadPreferences,savePreferences,searchCatalog,sections} from './catalog.mjs?v=7';
+import {appsById,categories,categoryById,defaults,installedApps,itemRoute,loadPreferences,savePreferences,searchCatalog,sections} from './catalog.mjs?v=8';
 import {icon} from './icons.mjs?v=5';
 
 const byId = id => document.getElementById(id);

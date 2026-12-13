@@ -1,6 +1,6 @@
 import {button,confirmAction,input,node,row,select,text,title} from './app-kit.mjs';
 import {boardSignature,colOf,conflicts,difficulties,rowOf,sizes,solveLogic,topology,unitName} from './kyqueens-model.mjs';
-import {backupPuzzle,classicPuzzle,countBoards,dailyDate,dailyPuzzle,dayAt,dayNumber} from './kyqueens-campaign.mjs';
+import {backupPuzzle,classicLength,classicPuzzle,dailyDate,dailyPuzzle,dayAt,dayNumber} from './kyqueens-campaign.mjs?v=2';
 import {changedMark,createTapHandler,pointerBoard} from './kyqueens-input.mjs';
 import {awards,crowns,finishPuzzle,getProgress,initial,marks,saveProgress,streaks,themes} from './kyqueens-progress.mjs';
 import {queensSound} from './kyqueens-sound.mjs';
@@ -154,7 +154,7 @@ export function mount(host) {
   function levelsMenu(){
     header('Classic levels');
     const pageSize=24,first=levelPage*pageSize+1;
-    const pages=Math.ceil(Math.max(countBoards,state.highest+1)/pageSize);
+    const pages=Math.ceil(Math.max(classicLength,state.highest+1)/pageSize);
     const previous=action('Previous',()=>{levelPage--;go('levels');},{disabled:levelPage===0});
     const next=action('Next',()=>{levelPage++;go('levels');},{disabled:levelPage>=pages-1});
     const group=node('div',{className:'qq-level-grid'});

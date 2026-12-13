@@ -17,16 +17,28 @@ function info(entry,n,variation=0){
 }
 
 const ordered=[];
-for(const [index,n] of sizes.entries())for(const entry of bank[n].slice(0,cutoffs[index]))ordered.push([n,entry]);
+for(const [index,n] of sizes.entries()){
+  const entries=bank[n];
+  const length=n===12?entries.length:cutoffs[index];
+  // Start small and increase deduction complexity within each board size.
+  for(let i=0;i<length;i++){
+    const sample=n===4||n===12?i:Math.floor(i*(entries.length-1)/Math.max(1,length-1));
+    ordered.push([n,entries[sample]]);
+  }
+}
 const left=sizes.flatMap((n,i)=>bank[n].slice(cutoffs[i]).map(entry=>[n,entry]));
-left.sort((a,b)=>(a[0]*4+a[1][1]*3+a[1][2])-(b[0]*4+b[1][1]*3+b[1][2]));
-ordered.push(...left);
-export const countBoards=ordered.length;
+const expert=bank[12].slice(-75);
+export const countBoards=Object.values(bank).reduce((total,entries)=>total+entries.length,0);
+export const classicLength=ordered.length;
 
 export function classicPuzzle(level) {
-  const position=Math.max(0,level-1), [n,entry]=ordered[position%ordered.length];
-  const variation=Math.floor(position/ordered.length)%8;
-  return info(entry,n,variation);
+  const position=Math.max(0,level-1);
+  if(position<classicLength){
+    const [n,entry]=ordered[position];
+    return info(entry,n);
+  }
+  const offset=position-classicLength;
+  return info(expert[offset%expert.length],12,1+Math.floor(offset/expert.length)%7);
 }
 export const UTC_DAY=86400000;
 export const dailyDate=(now=Date.now())=>new Date(now).toISOString().slice(0,10);

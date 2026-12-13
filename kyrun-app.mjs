@@ -87,7 +87,9 @@ export function mount(host) {
   function backTo() {show(returnTo);}
   function mainMenu() {
     const top=node('div',{className:'kr-top'},
-      linkHome(),node('div',{className:'kr-balance'},chip('★ '+progress.stars,'Stars '+progress.stars),chip('♜ '+progress.achievements.length,'Achievements '+progress.achievements.length)));
+      linkHome(),node('div',{className:'kr-balance'},chip('★ '+progress.stars,'Stars '+progress.stars),
+        chip('♜ '+progress.achievements.length,'Achievements '+progress.achievements.length),
+        action(currentFull?'⛶ Exit':'⛶',()=>void fullscreen(),{'aria-label':currentFull?'Exit full screen':'Full screen',title:currentFull?'Exit full screen':'Full screen'})));
     const illustration=node('div',{className:'kr-home-art'},characterCanvas(chosen(),progress.settings.skates));
     const actions=node('div',{className:'kr-launch-actions'},
       action(progress.attempts?'▶ Continue':'▶ Play',()=>startCampaign(progress.highest),{class:'kr-play','aria-label':progress.attempts?'Continue':'Play'}),
@@ -305,7 +307,7 @@ export function mount(host) {
     }
     if(disposed)return;
     store();
-    if(view==='settings')show('settings');
+    if(view==='settings'||view==='main')show(view);
     else paint(1/60);
   }
   function applyPreferredFull() {if(progress.settings.fullscreen&&!currentFull)void fullscreen({preference:false});}
@@ -313,7 +315,7 @@ export function mount(host) {
     const left=currentFull&&document.fullscreenElement!==stage&&!stage.classList.contains('kr-theater');
     currentFull=document.fullscreenElement===stage||stage.classList.contains('kr-theater');
     if(left&&view==='playing')pauseGame();
-    if(view==='settings')show('settings');
+    if(view==='settings'||view==='main')show(view);
   }
 
   function inputDown(event) {
@@ -409,6 +411,7 @@ export function mount(host) {
   window.addEventListener('blur',sleep);
   window.addEventListener('pagehide',pagehide);
   show('main');
+  stage.scrollIntoView({block:'start',behavior:'instant'});
   frameId=requestAnimationFrame(loop);
   return ()=>{
     disposed=true;pagehide();cancelAnimationFrame(frameId);clearTimeout(toastTimer);audio.stop();clearInputs();

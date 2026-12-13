@@ -1,14 +1,10 @@
-const version = 'kyhub-arcade-v18';
-const assets = ['./', './index.html', './style.css?v=18', './app.mjs?v=18', './games.mjs?v=18', './puzzles.mjs?v=18', './words.txt?v=18', './arcade.mjs?v=18', './cloud.mjs?v=18', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
-self.addEventListener('install', event => event.waitUntil(caches.open(version).then(cache => cache.addAll(assets.map(url => new Request(url,{cache:"reload"})))).then(() => self.skipWaiting())));
-self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(
-  keys.filter(key => key.startsWith('kyhub-arcade-') && key !== version).map(key => caches.delete(key))
-))));
-self.addEventListener('fetch', event => {
-  if (event.request.mode === 'navigate' && new URL(event.request.url).href.startsWith(self.registration.scope)) {
-    event.respondWith(fetch(event.request).catch(() => caches.open(version).then(cache => cache.match('./index.html'))));
-    return;
-  }
-  if (event.request.method !== 'GET' || !assets.some(path => new URL(path, self.location).href === event.request.url)) return;
-  event.respondWith(caches.open(version).then(async cache => (await cache.match(event.request)) ?? fetch(event.request)));
+// Allow the previous installation to update even if it still serves cached HTML.
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    for (const name of await caches.keys()) {
+      if (name.startsWith('kyhub-arcade-')) await caches.delete(name);
+    }
+    await self.registration.unregister();
+  })());
 });

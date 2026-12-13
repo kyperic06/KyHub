@@ -1,5 +1,5 @@
-import {appsById,categories,categoryById,defaults,installedApps,itemRoute,loadPreferences,savePreferences,searchCatalog,sections} from './catalog.mjs?v=2';
-import {icon} from './icons.mjs?v=2';
+import {appsById,categories,categoryById,defaults,installedApps,itemRoute,loadPreferences,savePreferences,searchCatalog,sections} from './catalog.mjs?v=3';
+import {icon} from './icons.mjs?v=3';
 
 const byId = id => document.getElementById(id);
 const preferences = loadPreferences();

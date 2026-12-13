@@ -11,7 +11,7 @@ export const categories = [
 // App entries can supply id, name, category, icon, description, keywords,
 // and a lazy load() that returns a module exporting mount(container).
 export const installedApps = [
-  {id:'notes', name:'Notes', category:'notes', icon:'notes', tone:'amber', description:'Write, organise and share notes.', keywords:['checklists','folders','attachments'], load:()=>import('./notes-app.mjs')},
+  {id:'notes', name:'Notes', category:'notes', icon:'notes', tone:'amber', description:'Write, organise and share notes.', keywords:['checklists','folders','attachments'], load:()=>import('./notes-app.mjs?v=3')},
   {id:'calendar', name:'Calendar', category:'tools', icon:'calendar', tone:'pink', description:'Plan events and manage your calendars.', keywords:['events','schedule','reminders','ics'], load:()=>import('./calendar-app.mjs')},
   {id:'calculator', name:'Calculator', category:'tools', icon:'calculator', tone:'indigo', description:'Calculate, convert and revisit results.', keywords:['math','scientific','units'], load:()=>import('./calculator-app.mjs')},
   {id:'clock', name:'Clock', category:'tools', icon:'clock', tone:'blue', description:'World clocks, alarms, stopwatch and timers.', keywords:['time','timezone','laps','countdown'], load:()=>import('./clock-app.mjs')},

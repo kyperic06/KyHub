@@ -21,6 +21,9 @@ const paths = {
   brush:'<path d="M8 16 3 21m2-7 5 5m-4-1c-.2-2.6 2.1-4.2 4-4.2L18 4a1.6 1.6 0 0 1 2.2 2.2L12 16c0 2-1.7 4-4 3.8"/>',
   image:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-4 3 2 4-5 6 6"/>',
   chevron:'<path d="m9 6 6 6-6 6"/>',
+  attach:'<path d="m8 13 7-7a3 3 0 0 1 4 4l-9 9a5 5 0 0 1-7-7l9-9m6 6-8 8a2 2 0 0 1-3-3l7-7"/>',
+  share:'<path d="M12 15V2m-4 4 4-4 4 4M7 9H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2"/>',
+  trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13m-8 4v5m4-5v5"/>',
   close:'<path d="m6 6 12 12m0-12L6 18"/>',
 };
 export function icon(name) {

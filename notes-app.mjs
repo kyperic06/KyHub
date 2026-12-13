@@ -1,4 +1,5 @@
-import {button,confirmAction,copyText,download,field,id,input,modal,node,readState,row,saveName,select,statusLine,text,title,writeState} from './app-kit.mjs';
+import {icon} from './icons.mjs?v=3';
+import {button,confirmAction,copyText,download,field,id,input,modal,node,readState,row,saveName,statusLine,text,title,writeState} from './app-kit.mjs';
 
 const retention = 30 * 86400000;
 const previewable = /^(image\/(png|jpeg|gif|webp|avif|bmp))$/i;
@@ -72,12 +73,17 @@ export function mount(host) {
   const noteMap = new Map();
   const status = statusLine();
   const search = input('Search notes','search','',{placeholder:'Search notes'});
-  const folders = node('div',{className:'notes-folders app-section app-stack'});
-  const noteList = node('div',{className:'notes-list app-section app-stack'});
-  const editor = node('div',{className:'notes-editor app-section app-stack'});
+  const folders = node('div',{className:'notes-folders'});
+  const noteList = node('div',{className:'notes-list'});
+  const editor = node('div',{className:'notes-editor'});
   const workspace = node('div',{className:'notes-workspace'},folders,noteList,editor);
   let active = '', folder = 'all', disposed = false, loading = true, saving = false;
-  let selection = null, mobileEditor = false, saveTimer, currentEditor;
+  let selection = null, screen = 'folders', saveTimer, currentEditor;
+  const foldersTitle = node('h2',{text:'Folders',attrs:{tabindex:'-1'}});
+  const listTitle = node('h2',{attrs:{tabindex:'-1'}});
+  const folderEntries = node('nav',{className:'folder-buttons',attrs:{'aria-label':'Notes folders'}});
+  const folderTools = node('div',{className:'notes-folder-tools'});
+  const listEntries = node('div',{className:'notes-list-entries'});
   const urls = new Set();
 
   const releaseUrls = () => {
@@ -85,18 +91,31 @@ export function mount(host) {
     urls.clear();
   };
 
-  const sort = select('Sort notes',[['modified','Last edited'],['created','Date created'],['name','Name']],prefs.sort);
-  sort.addEventListener('change',() => { prefs.sort = sort.value; writeState('notes',prefs); drawList(); });
+  const sorts = [['modified','Last edited'],['created','Date created'],['name','Name']];
+  const sort = actionMenu('Sort notes','↕',sorts.map(([key,label]) => [label,() => {
+    prefs.sort = key; writeState('notes',prefs); drawList();
+    for (const choice of sort.querySelectorAll('button')) choice.setAttribute('aria-pressed',String(choice.textContent===label));
+  },{'aria-pressed':String(prefs.sort===key)}]));
   const newNote = button('New note',() => {
     const now = Date.now();
     const note = {id:id(),title:'',html:'',folder:['all','trash'].includes(folder) ? '' : folder,created:now,modified:now,deleted:0,pinned:false,attachments:[]};
-    if (folder === 'trash') folder = 'all';
+    if (folder === 'trash') { folder = 'all'; drawFolders(); }
     search.value = '';
     notes.set(note.id,note);
     changed(note,true);
     openNote(note.id,true);
   },{class:'app-primary'});
-  host.append(row(newNote,search,sort),workspace,status);
+  const folderBack = button('‹ Folders',() => showPane('folders',foldersTitle),{class:'notes-back'});
+  const folderHeader = node('div',{className:'notes-pane-header'},foldersTitle,
+    iconButton('New folder','+',()=>editFolder()));
+  folders.append(folderHeader,folderEntries,folderTools);
+  const listHeader = node('div',{className:'notes-pane-header'},listTitle,sort,newNote);
+  noteList.append(folderBack,listHeader,node('div',{className:'notes-search'},icon('search'),search),listEntries);
+  host.dataset.notesPane = screen;
+  host.append(workspace,status);
+  host.addEventListener('click',closeOtherMenus);
+  document.addEventListener('click',closeMenusOutside);
+  document.addEventListener('keydown',closeMenuOnEscape);
   newNote.disabled = true;
   search.addEventListener('input',drawList);
 
@@ -140,27 +159,82 @@ export function mount(host) {
       (prefs.sort === 'name' ? headingOf(a).localeCompare(headingOf(b)) : b[prefs.sort]-a[prefs.sort]));
   }
 
+  function iconButton(label,symbol,action,attrs={}) {
+    return button(symbol,action,{class:'notes-icon','aria-label':label,title:label,...attrs});
+  }
+  function actionMenu(label,symbol,actions) {
+    const trigger = node('summary',{text:symbol,attrs:{'aria-label':label,title:label}});
+    const options = node('div',{className:'notes-menu-items'});
+    const menu = node('details',{className:'notes-menu'},trigger,options);
+    for (const [name,act,attrs] of actions) {
+      options.append(button(name,()=>{
+        menu.open = false;
+        trigger.focus({preventScroll:true});
+        act();
+      },attrs));
+    }
+    return menu;
+  }
+  function closeOtherMenus(event) {
+    const keep = event.target.closest('.notes-menu');
+    for (const item of host.querySelectorAll('.notes-menu[open]')) if (item !== keep) item.open = false;
+  }
+  function closeMenusOutside(event) {
+    if (!host.contains(event.target)) closeOtherMenus(event);
+  }
+  function closeMenuOnEscape(event) {
+    if (event.key !== 'Escape') return;
+    const menu = host.querySelector('.notes-menu[open]');
+    if (menu && !host.querySelector('dialog[open]')) {
+      event.preventDefault();
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    }
+  }
+  function showPane(next,heading) {
+    screen = next;
+    host.dataset.notesPane = next;
+    if (heading) heading.focus({preventScroll:true});
+  }
+  function updateCounts() {
+    const counts = new Map([['all',0],['trash',0]]);
+    for (const note of notes.values()) {
+      if (note.deleted) counts.set('trash',counts.get('trash')+1);
+      else {
+        counts.set('all',counts.get('all')+1);
+        if (note.folder) counts.set(note.folder,(counts.get(note.folder)??0)+1);
+      }
+    }
+    for (const count of folderEntries.querySelectorAll('[data-count]'))
+      count.textContent = counts.get(count.dataset.count) ?? 0;
+  }
   function drawFolders() {
-    const options = [['all','All notes'],...prefs.folders.map(item=>[item.id,item.name]),['trash','Recently Deleted']];
-    const menu = select('Notes folder',options,folder);
-    menu.addEventListener('change',() => chooseFolder(menu.value));
-    const entries = node('nav',{className:'folder-buttons',attrs:{'aria-label':'Notes folders'}});
-    for (const [key,label] of options) entries.append(button(label,() => chooseFolder(key),
-      {class:'list-choice','aria-pressed':String(key === folder)}));
+    const options = [['all','All notes','notes'],...prefs.folders.map(item=>[item.id,item.name,'folder']),['trash','Recently Deleted','trash']];
+    folderEntries.replaceChildren();
+    for (const [key,label,glyph] of options) {
+      const entry = button('',() => chooseFolder(key),{class:'notes-folder-choice','aria-pressed':String(key === folder)});
+      entry.append(icon(glyph),node('span',{text:label}),node('small',{attrs:{'data-count':key,'aria-hidden':'true'}}));
+      folderEntries.append(entry);
+    }
+    updateCounts();
     const current = prefs.folders.find(item => item.id === folder);
-    folders.replaceChildren(title('Folders'),menu,entries,button('New folder',() => editFolder()));
-    if (current) folders.append(row(button('Rename',()=>editFolder(current)),button('Delete folder',()=>confirmAction(host,'Delete folder',
-      'Its notes will move to All notes.',() => {
+    folderTools.replaceChildren();
+    if (current) folderTools.append(actionMenu('Folder actions','⋯',[
+      ['Rename folder',()=>editFolder(current)],
+      ['Delete folder',()=>confirmAction(host,'Delete folder','Its notes will move to All notes.',() => {
         prefs.folders = prefs.folders.filter(item=>item !== current);
         for (const note of notes.values()) if (note.folder === current.id) { note.folder = ''; changed(note); }
         writeState('notes',prefs);
         chooseFolder('all');
-      }))));
+      }),{'data-danger':true}],
+    ]));
   }
 
   function chooseFolder(key) {
-    folder = key; active = ''; search.value = ''; mobileEditor = false;
+    folder = key; active = ''; search.value = '';
+    showPane('list');
     drawFolders(); drawList(); drawEditor();
+    listTitle.focus({preventScroll:true});
   }
 
   function editFolder(current) {
@@ -181,21 +255,32 @@ export function mount(host) {
 
   function drawList() {
     const found = visibleNotes();
-    noteList.replaceChildren(title(search.value.trim() ? 'Search results' : folder === 'trash' ? 'Deleted notes' : 'Notes'));
-    if (loading) { noteList.append(text('Loading your notes…')); return; }
-    if (!found.length) noteList.append(text(search.value ? 'No matching notes.' : 'No notes here.'));
-    for (const note of found) {
-      const option = button('',()=>openNote(note.id),{class:'list-choice','aria-pressed':String(note.id === active)});
-      option.append(node('strong',{text:(note.pinned ? '★ ' : '')+headingOf(note)}),node('small',{
-        text:date.format(note.modified)+' · '+(noteText(note.html).slice(0,76) || 'No text')}));
-      noteList.append(option);
+    const searching = Boolean(search.value.trim());
+    listTitle.textContent = searching ? 'Search results' :
+      folder === 'all' ? 'All notes' : folder === 'trash' ? 'Recently Deleted' : prefs.folders.find(item=>item.id===folder)?.name ?? 'All notes';
+    listEntries.replaceChildren();
+    updateCounts();
+    if (loading) { listEntries.append(text('Loading your notes…')); return; }
+    if (!found.length) listEntries.append(text(searching ? 'No matching notes.' : 'No notes here.'));
+    for (const [label,group] of [['Pinned',found.filter(note=>note.pinned&&folder!=='trash')],
+      ['Notes',found.filter(note=>!note.pinned||folder==='trash')]]) {
+      if (!group.length) continue;
+      if (label==='Pinned'||(folder!=='trash'&&found.some(note=>note.pinned))) listEntries.append(node('h3',{text:label}));
+      for (const note of group) {
+        const option = button('',()=>openNote(note.id),{class:'notes-note-choice','aria-pressed':String(note.id === active)});
+        option.append(node('strong',{text:headingOf(note)}),node('span',{className:'notes-note-preview'},
+          node('time',{text:date.format(note.modified),attrs:{datetime:new Date(note.modified).toISOString()}}),
+          node('span',{text:noteText(note.html).replace(/\s+/g,' ').slice(0,76) || 'No additional text'})));
+        listEntries.append(option);
+      }
     }
   }
 
   function openNote(key, focus = false) {
-    active = key; mobileEditor = true;
+    active = key; showPane('editor');
     drawList(); drawEditor();
     if (focus) editor.querySelector('input[aria-label="Note title"]')?.focus();
+    else editor.querySelector('.notes-back')?.focus({preventScroll:true});
   }
 
   function editorCommand(editable, command, value) {
@@ -212,11 +297,10 @@ export function mount(host) {
     releaseUrls();
     selection = null;
     currentEditor = null;
-    host.classList.toggle('notes-open',mobileEditor);
     editor.replaceChildren();
     const note = notes.get(active);
     if (!note) { editor.append(text('Select a note, or create one.')); return; }
-    const back = button('Back to notes',()=>{ mobileEditor=false; host.classList.remove('notes-open'); },{class:'app-mobile-back'});
+    const back = button('‹ Notes',()=>showPane('list',listTitle),{class:'notes-back','aria-label':'Back to notes'});
     if (note.deleted) {
       editor.append(back,title(headingOf(note)),text('Recoverable until '+date.format(note.deleted+retention)+'.'),
         row(button('Restore',()=>{
@@ -226,7 +310,7 @@ export function mount(host) {
         }),button('Delete permanently',()=>confirmAction(host,'Permanently delete note?',headingOf(note),async () => {
           await flush();
           await transaction('readwrite',store=>store.delete(note.id));
-          noteMap.delete(note.id); notes.delete(note.id); active=''; mobileEditor=false; drawList(); drawEditor();
+          noteMap.delete(note.id); notes.delete(note.id); active=''; showPane('list',listTitle); drawList(); drawEditor();
         }),{'data-danger':true})));
       const content = node('div',{className:'note-content'});
       content.innerHTML = sanitise(note.html);
@@ -238,15 +322,16 @@ export function mount(host) {
     const edited = node('div',{className:'note-content',attrs:{contenteditable:'true',role:'textbox','aria-multiline':'true','aria-label':'Note body',spellcheck:'true'}});
     edited.innerHTML = sanitise(note.html);
     currentEditor = edited;
-    const format = select('Text style',[['','Text style'],['p','Body'],['h1','Heading'],['h2','Subheading'],['blockquote','Quote']],'');
-    format.addEventListener('change',()=>{ if (format.value) editorCommand(edited,'formatBlock',format.value); format.value=''; });
+    const format = actionMenu('Text style','Aa',[['Body','p'],['Heading','h1'],['Subheading','h2'],['Quote','blockquote']]
+      .map(([label,tag])=>[label,()=>editorCommand(edited,'formatBlock',tag)]));
+    format.addEventListener('mousedown',event=>event.preventDefault());
     const commands = [['B','Bold','bold'],['I','Italic','italic'],['U','Underline','underline'],['• List','Bullet list','insertUnorderedList'],['1. List','Numbered list','insertOrderedList']];
-    const controls = row(format,...commands.map(([label,aria,cmd]) => {
-      const control=button(label,()=>editorCommand(edited,cmd),{'aria-label':aria});
+    const controls = node('div',{className:'notes-format-bar',attrs:{role:'group','aria-label':'Formatting'}},format,...commands.map(([label,aria,cmd]) => {
+      const control=iconButton(aria,label,()=>editorCommand(edited,cmd));
       control.addEventListener('mousedown',event=>event.preventDefault());
       return control;
     }));
-    const checklist = button('Checklist',()=>{
+    const checklist = iconButton('Checklist','☑',()=>{
       edited.focus({preventScroll:true});
       const ranges = window.getSelection();
       if (selection && edited.contains(selection.commonAncestorContainer)) { ranges.removeAllRanges(); ranges.addRange(selection); }
@@ -297,12 +382,21 @@ export function mount(host) {
     });
     edited.addEventListener('dragover',event=>event.preventDefault());
 
-    const move = select('Move note to',[['','No folder'],...prefs.folders.map(item => [item.id,item.name])],note.folder);
-    move.addEventListener('change',()=>{ note.folder=move.value; changed(note,true); drawList(); });
-    const more = select('Note actions',[['','More actions'],['duplicate','Duplicate'],['copy','Copy text'],['share','Share'],
-      ['html','Export HTML'],['txt','Export text'],['delete','Move to Recently Deleted']],'');
-    more.addEventListener('change',async () => {
-      const action = more.value; more.value = '';
+    function moveNote() {
+      const picker = node('dialog',{className:'system-dialog notes-move-dialog',attrs:{'aria-label':'Move note'}});
+      const choices = node('div',{className:'app-stack'},title('Move note'));
+      for (const [key,label] of [['','No folder'],...prefs.folders.map(item=>[item.id,item.name])]) {
+        const choice = button(label,()=>{
+          note.folder=key; changed(note,true); drawList(); picker.close();
+        },{class:'list-choice','aria-pressed':String(note.folder===key)});
+        choices.append(choice);
+      }
+      choices.append(button('Cancel',()=>picker.close()));
+      picker.append(choices); host.append(picker);
+      picker.addEventListener('close',()=>picker.remove(),{once:true});
+      picker.showModal();
+    }
+    async function noteAction(action) {
       const content = headingOf(note)+'\n\n'+noteText(note.html);
       try {
         if (action === 'duplicate') {
@@ -316,15 +410,21 @@ export function mount(host) {
         }
         if (action === 'txt') download(content,saveName(headingOf(note),'txt'));
         if (action === 'html') await exportHtml(note);
-        if (action === 'delete') { note.deleted=Date.now(); changed(note,true); active=''; mobileEditor=false; drawList(); drawEditor(); }
+        if (action === 'delete') { note.deleted=Date.now(); changed(note,true); active=''; showPane('list',listTitle); drawList(); drawEditor(); }
       } catch (error) {
         if (error.name !== 'AbortError') status.textContent = error.message || 'This action could not be completed.';
       }
-    });
-    const pin = button(note.pinned ? 'Unpin note' : 'Pin note',()=>{
-      note.pinned=!note.pinned; changed(note,true); drawList();
-      pin.textContent=note.pinned ? 'Unpin note' : 'Pin note';
-    });
+    }
+    const more = actionMenu('Note actions','⋯',[
+      [note.pinned ? 'Unpin note' : 'Pin note',()=>{
+        note.pinned=!note.pinned; changed(note,true); drawList();
+        more.querySelector('button').textContent=note.pinned ? 'Unpin note' : 'Pin note';
+      }],
+      ['Move to folder',moveNote],['Duplicate',()=>noteAction('duplicate')],
+      ['Copy text',()=>noteAction('copy')],['Share',()=>noteAction('share')],
+      ['Export HTML',()=>noteAction('html')],['Export text',()=>noteAction('txt')],
+      ['Move to Recently Deleted',()=>noteAction('delete'),{'data-danger':true}],
+    ]);
     const picker = input('Add attachments','file','',{multiple:true,hidden:true});
     picker.addEventListener('change',()=>{ addFiles([...picker.files]); picker.value=''; });
     const files = node('div',{className:'note-files'});
@@ -350,7 +450,14 @@ export function mount(host) {
         files.append(card);
       }
     }
-    editor.append(back,name,row(pin,move,more),controls,edited,row(button('Attach files',()=>picker.click()),picker),files);
+    const attach = iconButton('Attach files','',()=>picker.click());
+    attach.append(icon('attach'));
+    const share = iconButton('Share note','',()=>noteAction('share'));
+    share.append(icon('share'));
+    const editorActions = node('div',{className:'notes-editor-actions'},attach,share,more);
+    const editorHeader = node('div',{className:'notes-editor-toolbar'},back,controls,editorActions);
+    const stamp = node('time',{className:'notes-editor-date',text:date.format(note.modified)});
+    editor.append(editorHeader,picker,node('div',{className:'notes-paper'},stamp,name,edited,files));
     showFiles();
   }
 
@@ -375,6 +482,8 @@ export function mount(host) {
   return () => {
     disposed=true; releaseUrls(); void flush();
     document.removeEventListener('selectionchange',rememberSelection);
+    document.removeEventListener('click',closeMenusOutside);
+    document.removeEventListener('keydown',closeMenuOnEscape);
     window.removeEventListener('pagehide',flush);
   };
 }
